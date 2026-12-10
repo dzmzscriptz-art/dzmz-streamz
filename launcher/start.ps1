@@ -100,7 +100,27 @@ function Restart-App($why) {
     $recent += Get-Date
     try { Set-Content -Path $marker -Value ($recent | ForEach-Object { $_.ToString('o') }) -Encoding ASCII } catch { }
     Start-Sleep -Milliseconds 800
+    # let the new launcher in (only one may run at a time)
+    try { if ($script:LauncherLock) { $script:LauncherLock.ReleaseMutex() } } catch { }
     Start-Process -FilePath "$env:WINDIR\System32\wscript.exe" -ArgumentList "`"$(Join-Path $LauncherDir 'DZMZ STREAMZ.vbs')`""
+}
+
+# brings an already-open DZMZ STREAMZ window to the front (never closes it); true if it did
+function Focus-OpenApp {
+    try {
+        $open = @(Get-CimInstance Win32_Process -Filter "Name='stremio-shell-ng.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*localhost:$AppPort*" })
+        if ($open.Count -eq 0) { return $false }
+        $ids = [int[]]($open | ForEach-Object { [int]$_.ProcessId })
+        if (-not ('DzmzWindow' -as [type])) {
+            Add-Type -TypeDefinition (Get-Content (Join-Path $LauncherDir 'brand-window.cs') -Raw) -Language CSharp
+        }
+        if (-not [DzmzWindow]::IsShown($ids, 'DZMZ STREAMZ')) { return $false }
+        [void][DzmzWindow]::Show($ids, 'DZMZ STREAMZ')
+        return $true
+    } catch {
+        Log "Focusing the open window failed: $_"
+        return $false
+    }
 }
 
 # our Stremio's web view processes (it draws the page; if they are gone the window stays white)
@@ -258,6 +278,26 @@ function Get-NewestSourceTime {
     return $newest
 }
 
+# Only one launcher at a time. A second click while it is updating/starting would otherwise
+# start a second launcher, and the two would close each other's app window.
+$script:LauncherLock = New-Object System.Threading.Mutex($false, 'Local\DZMZ-STREAMZ-launcher')
+$haveLock = $false
+try { $haveLock = $script:LauncherLock.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $haveLock = $true }
+if (-not $haveLock) {
+    # already running: if the app is open, bring it to the front; otherwise the loading box
+    # of the running launcher is already showing - nothing else to do
+    if (Focus-OpenApp) {
+        Log 'Icon clicked again - brought the open window to the front'
+        exit 0
+    }
+    # the other launcher may just be finishing (window closed a moment ago): wait for it a little
+    try { $haveLock = $script:LauncherLock.WaitOne(4000) } catch [System.Threading.AbandonedMutexException] { $haveLock = $true }
+    if (-not $haveLock) {
+        Log 'Icon clicked again while starting/updating - left the running launcher to it'
+        exit 0
+    }
+}
+
 try {
     Log '--- launch ---'
 
@@ -365,10 +405,15 @@ try {
         }
         $appArgs = @("--webui-url=$AppUrl", '--no-splash')
         if ($ours) {
-            # still running in the background from last time (closing the window does not quit it).
-            # Bringing that old window back shows an empty box for a moment, so close it and
-            # start fresh, the same clean start an update uses.
-            Log 'Stremio was still running in the background - starting it fresh'
+            $ourIds = @($ours | ForEach-Object { [int]$_.ProcessId })
+            if ((Get-WebViewCount $ourIds) -gt 0 -and (Focus-OpenApp)) {
+                Log 'DZMZ STREAMZ is already open - brought it to the front'
+                exit 0
+            }
+        }
+        if ($ours) {
+            # running but hidden, or its web view is gone (white window): start it fresh
+            Log 'Stremio was running without a usable window - starting it fresh'
             Get-Process -Name 'stremio-shell-ng', 'stremio-runtime' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
             $deadline = (Get-Date).AddSeconds(5)
             while ((Get-Process -Name 'stremio-shell-ng', 'stremio-runtime' -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 150 }
