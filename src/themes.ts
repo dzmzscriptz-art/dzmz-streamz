@@ -115,20 +115,15 @@ const withEffects = (theme: ThemeDefinition, effects: Effect[]): ExtraTheme => (
 
 const EXTRA_THEMES: ExtraTheme[] = [
     // ---- the crazy ones ----
-    withEffects(preset('overdrive', '☢ OVERDRIVE', { backgroundPrimary: '#05020c', backgroundSecondary: '#1d0640', foreground: '#ffffff', accent: '#ff00e6', action: '#00ffd5' }), ['neon', 'rainbow', 'aurora', 'tilt', 'pulse', 'glitch']),
     withEffects(preset('inferno', '🔥 INFERNO', { backgroundPrimary: '#0a0200', backgroundSecondary: '#3d0a00', foreground: '#fff4e6', accent: '#ff5a00', action: '#ffd000' }), ['neon', 'embers', 'tilt', 'pulse', 'scanlines']),
 
     // ---- neon / special effects ----
-    withEffects(preset('cyberpunk', '⚡ Cyberpunk 2077', { backgroundPrimary: '#07070c', backgroundSecondary: '#2a0820', foreground: '#f4f1ff', accent: '#fcee0a', action: '#00f0ff' }), ['neon', 'scanlines', 'glitch']),
-    withEffects(preset('neon-tokyo', '⚡ Neon Tokyo', { backgroundPrimary: '#07040f', backgroundSecondary: '#3a0a4a', foreground: '#fff0fb', accent: '#ff2bd6', action: '#00e5ff' }), ['neon', 'scanlines']),
     withEffects(preset('synthwave', '⚡ Synthwave \'84', { backgroundPrimary: '#120424', backgroundSecondary: '#3d0c5c', foreground: '#fff4ff', accent: '#ff7edb', action: '#fede5d' }), ['neon', 'synthwave']),
     withEffects(preset('matrix', '⚡ The Matrix', { backgroundPrimary: '#000400', backgroundSecondary: '#002a0a', foreground: '#c8ffc8', accent: '#00ff41', action: '#00c832' }), ['neon', 'matrix', 'scanlines']),
     withEffects(preset('tron', '⚡ Tron Grid', { backgroundPrimary: '#02070c', backgroundSecondary: '#04293a', foreground: '#e6fbff', accent: '#6fe3ff', action: '#ff9f1c' }), ['neon', 'synthwave']),
-    withEffects(preset('blade-runner', '⚡ Blade Runner', { backgroundPrimary: '#0b0710', backgroundSecondary: '#3a1a0a', foreground: '#fff3ea', accent: '#ff6b1a', action: '#19d3c5' }), ['neon', 'scanlines']),
     withEffects(preset('vaporwave', '⚡ Vaporwave', { backgroundPrimary: '#1a0b2e', backgroundSecondary: '#2d1b69', foreground: '#fdf0ff', accent: '#ff71ce', action: '#01cdfe' }), ['neon', 'synthwave']),
     withEffects(preset('toxic', '⚡ Toxic', { backgroundPrimary: '#050803', backgroundSecondary: '#1f3300', foreground: '#f3ffe6', accent: '#b6ff00', action: '#39ff14' }), ['neon', 'glitch']),
-    withEffects(preset('hacker', '⚡ Red Alert', { backgroundPrimary: '#080000', backgroundSecondary: '#3a0004', foreground: '#ffecec', accent: '#ff1744', action: '#ff9100' }), ['neon', 'scanlines', 'glitch']),
-    withEffects(preset('ice-neon', '⚡ Frost Byte', { backgroundPrimary: '#030812', backgroundSecondary: '#0b2a4a', foreground: '#eef8ff', accent: '#7df9ff', action: '#b388ff' }), ['neon']),
+    withEffects(preset('ice-neon', 'DZMZ STREAMZ', { backgroundPrimary: '#030812', backgroundSecondary: '#0b2a4a', foreground: '#eef8ff', accent: '#7df9ff', action: '#b388ff' }), ['neon']),
 
     // ---- dark ----
     preset('crimson', 'Crimson', { backgroundPrimary: '#0f0708', backgroundSecondary: '#3a0d14', foreground: '#f7f3f3', accent: '#e11d48', action: '#f43f5e' }),
@@ -346,11 +341,20 @@ const toListEntry = ({ manifest, variables }: ThemeDefinition) => ({
 
 let currentId: string = base.default;
 
-const list = () => [
-    ...base.list(),
-    ...EXTRA_THEMES.map(toListEntry),
-    toListEntry(customTheme()),
-];
+// the DZMZ STREAMZ theme sits right under Vulcano, near the top of the list
+const SIGNATURE_THEME_ID = 'ice-neon';
+const list = () => {
+    const builtIn = base.list();
+    const extras = EXTRA_THEMES.map(toListEntry);
+    const signature = extras.filter(({ manifest }) => manifest.id === SIGNATURE_THEME_ID);
+    const rest = extras.filter(({ manifest }) => manifest.id !== SIGNATURE_THEME_ID);
+    const vulcano = builtIn.findIndex(({ manifest }) => /vulcano|volcano/i.test(manifest.name) || /vulcano|volcano/i.test(manifest.id));
+    const top = vulcano === -1 ?
+        [...signature, ...builtIn]
+        :
+        [...builtIn.slice(0, vulcano + 1), ...signature, ...builtIn.slice(vulcano + 1)];
+    return [...top, ...rest, toListEntry(customTheme())];
+};
 
 const set = (id: string = base.default) => {
     if (id === CUSTOM_THEME_ID) {
@@ -362,6 +366,8 @@ const set = (id: string = base.default) => {
         } else if (base.list().some(({ manifest }) => manifest.id === id)) {
             base.set(id);
         } else {
+            // a theme that no longer exists: use the DZMZ STREAMZ theme instead
+            set(SIGNATURE_THEME_ID);
             return;
         }
     }

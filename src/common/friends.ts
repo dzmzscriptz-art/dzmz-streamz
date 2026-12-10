@@ -19,7 +19,8 @@ const RETRY_MS = 45000;
 const MAX_AVATAR_CHARS = 90000;
 
 export type Friend = { id: string, name: string, avatar: string | null, addedAt: number };
-export type FriendRequest = { id: string, name: string, at: number };
+export type FriendRequest = { id: string, name: string, avatar?: string | null, at: number };
+export type CodeLookup = { status: 'found', name: string, avatar: string | null } | { status: 'offline' } | { status: 'error', message: string };
 export type SharedFavorite = { id: string, type: string, name: string, poster: string | null, releaseInfo: string | null, rating: number | null };
 export type FriendFavorites = { status: 'loading' | 'ready' | 'hidden' | 'offline', items: SharedFavorite[], at: number };
 export type Presence = { online: boolean, party: string | null, watching: string | null };
@@ -138,6 +139,9 @@ const sendRaw = (connection: any, message: Wire) => {
     return false;
 };
 
+// people we are looking up by code (to show their name and picture before adding)
+const lookups = new Map<string, ((result: CodeLookup) => void)[]>();
+
 // messages waiting for a friend to come online (requests, accepts)
 const pending = new Map<string, Wire[]>();
 const sendTo = (id: string, message: Wire) => {
@@ -152,11 +156,15 @@ const hello = (): Wire => ({ t: 'hi', id: getMyId(), name: myName(), avatar: myA
 const handle = (id: string, message: Wire) => {
     switch (message.t) {
         case 'hi': {
+            const waiting = lookups.get(id) ?? [];
+            lookups.delete(id);
+            waiting.forEach((resolve) => resolve({ status: 'found', name: message.name || 'Friend', avatar: message.avatar ?? null }));
             if (isFriend(id)) {
                 friendsStore.set((list) => list.map((friend) => (friend.id === id ? { ...friend, name: message.name || friend.name, avatar: message.avatar ?? friend.avatar } : friend)));
                 setPresence(id, { online: true, party: message.party, watching: message.watching });
             }
-            outgoingStore.set((list) => list.map((request) => (request.id === id ? { ...request, name: message.name || request.name } : request)));
+            outgoingStore.set((list) => list.map((request) => (request.id === id ? { ...request, name: message.name || request.name, avatar: message.avatar ?? request.avatar ?? null } : request)));
+            incomingStore.set((list) => list.map((request) => (request.id === id ? { ...request, name: message.name || request.name, avatar: message.avatar ?? request.avatar ?? null } : request)));
             break;
         }
         case 'status':
@@ -167,6 +175,7 @@ const handle = (id: string, message: Wire) => {
             break;
         case 'friend-req': {
             const name = connections.get(id)?.dzmzName ?? 'Someone';
+            const avatar: string | null = connections.get(id)?.dzmzAvatar ?? null;
             if (isFriend(id)) {
                 sendTo(id, { t: 'friend-accept' });
                 break;
@@ -177,7 +186,7 @@ const handle = (id: string, message: Wire) => {
                 sendTo(id, { t: 'friend-accept' });
                 break;
             }
-            incomingStore.set((list) => list.filter((request) => request.id !== id).concat({ id, name, at: Date.now() }));
+            incomingStore.set((list) => list.filter((request) => request.id !== id).concat({ id, name, avatar, at: Date.now() }));
             pushNotice({ kind: 'request', id: uid(), from: id, fromName: name });
             break;
         }
@@ -259,7 +268,10 @@ const attach = (connection: any) => {
     connection.on('data', (raw: unknown) => {
         const message = raw as Wire;
         if (!message || typeof message !== 'object' || typeof (message as any).t !== 'string') return;
-        if (message.t === 'hi' && typeof message.name === 'string') connection.dzmzName = message.name.slice(0, 24);
+        if (message.t === 'hi' && typeof message.name === 'string') {
+            connection.dzmzName = message.name.slice(0, 24);
+            connection.dzmzAvatar = typeof message.avatar === 'string' && message.avatar.length <= MAX_AVATAR_CHARS ? message.avatar : null;
+        }
         handle(id, message);
     });
     const closed = () => {
@@ -294,7 +306,10 @@ const reachEveryone = () => {
 
 const becomeFriends = (id: string, name: string) => {
     if (!isFriend(id)) {
-        friendsStore.set((list) => list.concat({ id, name: name || 'Friend', avatar: null, addedAt: Date.now() }));
+        const avatar: string | null = connections.get(id)?.dzmzAvatar ??
+            incomingStore.get().find((request) => request.id === id)?.avatar ??
+            outgoingStore.get().find((request) => request.id === id)?.avatar ?? null;
+        friendsStore.set((list) => list.concat({ id, name: name || 'Friend', avatar, addedAt: Date.now() }));
     }
     outgoingStore.set((list) => list.filter((request) => request.id !== id));
     incomingStore.set((list) => list.filter((request) => request.id !== id));
@@ -381,6 +396,32 @@ export const startFriends = async () => {
 
 // ---------- actions ----------
 
+// who is behind a friend code? (needs them to have DZMZ STREAMZ open)
+export const lookupFriendCode = (rawCode: string): Promise<CodeLookup> => {
+    const id = parseCode(rawCode);
+    if (id.length !== 8) return Promise.resolve({ status: 'error', message: 'A friend code has 8 letters and numbers, like ABCD-1234.' });
+    if (id === getMyId()) return Promise.resolve({ status: 'error', message: "That's your own code." });
+    const open = connections.get(id);
+    if (open && open.open && open.dzmzName) {
+        return Promise.resolve({ status: 'found', name: open.dzmzName, avatar: open.dzmzAvatar ?? null });
+    }
+    if (!peer || !peer.open) return Promise.resolve({ status: 'error', message: 'Friends are still connecting. Try again in a moment.' });
+    return new Promise((resolve) => {
+        let done = false;
+        const finish = (result: CodeLookup) => {
+            if (done) return;
+            done = true;
+            resolve(result);
+        };
+        lookups.set(id, (lookups.get(id) ?? []).concat(finish));
+        connectTo(id);
+        window.setTimeout(() => {
+            lookups.set(id, (lookups.get(id) ?? []).filter((entry) => entry !== finish));
+            finish({ status: 'offline' });
+        }, 9000);
+    });
+};
+
 export const addFriend = (rawCode: string): string | null => {
     const id = parseCode(rawCode);
     if (id.length !== 8) return 'A friend code has 8 letters and numbers, like ABCD-1234.';
@@ -391,7 +432,8 @@ export const addFriend = (rawCode: string): string | null => {
         return null;
     }
     if (!outgoingStore.get().some((request) => request.id === id)) {
-        outgoingStore.set((list) => list.concat({ id, name: '', at: Date.now() }));
+        const known = connections.get(id);
+        outgoingStore.set((list) => list.concat({ id, name: known?.dzmzName ?? '', avatar: known?.dzmzAvatar ?? null, at: Date.now() }));
     }
     sendTo(id, { t: 'friend-req' });
     return null;

@@ -492,3 +492,59 @@
         }
     }
 }
+
+.face {
+    flex: none;
+    width: 2.4rem;
+    height: 2.4rem;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    color: #fff;
+    background: var(--primary-accent-color, #7b5bf5);
+    overflow: hidden;
+
+    img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+}
+
+.lookup {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    max-width: 28rem;
+    margin-top: 0.4rem;
+    padding: 0.7rem 0.8rem;
+    border-radius: 0.9rem;
+    background: rgba(0, 0, 0, 0.22);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+
+    .lookup-face {
+        width: 3.2rem;
+        height: 3.2rem;
+        font-size: 1.3rem;
+        box-shadow: 0 0 0 2px var(--primary-accent-color, #7b5bf5);
+    }
+
+    .lookup-name {
+        flex: 1;
+        font-size: 1.15rem;
+        font-weight: 800;
+    }
+}
+
+.request-face {
+    width: 2rem;
+    height: 2rem;
+}
+
+.notice-face {
+    width: 2.6rem;
+    height: 2.6rem;
+}

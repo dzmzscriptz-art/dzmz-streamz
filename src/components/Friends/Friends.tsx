@@ -10,6 +10,7 @@ import {
     getMyId,
     inviteFriend,
     joinFriendParty,
+    lookupFriendCode,
     parseCode,
     removeFriend,
     requestFavorites,
@@ -20,12 +21,19 @@ import {
     useFriendsLive,
     useIncomingRequests,
     useOutgoingRequests,
+    type CodeLookup,
     type Friend,
 } from 'stremio/common/friends';
 import { useParty } from 'stremio/common/watchParty';
 import styles from './Friends.less';
 
 const stopKeys = (event: React.KeyboardEvent) => event.stopPropagation();
+
+const Face = ({ name, avatar, className }: { name: string, avatar?: string | null, className?: string }) => (
+    <span className={classNames(className, styles['face'])}>
+        {avatar ? <img src={avatar} alt={''} /> : <span>{(name || '?').slice(0, 1).toUpperCase()}</span>}
+    </span>
+);
 
 // ---------- stars (1-10 = five stars with halves) ----------
 
@@ -94,6 +102,8 @@ export const FriendsService = () => {
 // pop-ups for invites and friend requests, on any screen
 export const FriendNotices = () => {
     const live = useFriendsLive();
+    const incoming = useIncomingRequests();
+    const incomingAvatar = (id: string) => incoming.find((request) => request.id === id)?.avatar ?? null;
     useEffect(() => {
         const timers = live.notices
             .filter((notice) => notice.kind === 'accepted')
@@ -105,7 +115,12 @@ export const FriendNotices = () => {
         <div className={styles['notices']}>
             {live.notices.map((notice) => (
                 <div key={notice.id} className={styles['notice']}>
-                    <div className={styles['notice-icon']}>{notice.kind === 'invite' ? '🎬' : notice.kind === 'request' ? '👋' : '🤝'}</div>
+                    {
+                        notice.kind === 'request' ?
+                            <Face name={notice.fromName} avatar={incomingAvatar(notice.from)} className={styles['notice-face']} />
+                            :
+                            <div className={styles['notice-icon']}>{notice.kind === 'invite' ? '🎬' : '🤝'}</div>
+                    }
                     <div className={styles['notice-body']}>
                         <div className={styles['notice-text']}>
                             {
@@ -221,6 +236,22 @@ export const FriendsPanel = () => {
     const myCode = formatCode(getMyId());
     const [code, setCode] = useState('');
     const [message, setMessage] = useState<string | null>(null);
+    const [lookup, setLookup] = useState<CodeLookup | 'loading' | null>(null);
+    const fullCode = parseCode(code);
+    useEffect(() => {
+        if (fullCode.length !== 8) {
+            setLookup(null);
+            return undefined;
+        }
+        let cancelled = false;
+        setLookup('loading');
+        lookupFriendCode(fullCode).then((result) => {
+            if (!cancelled) setLookup(result);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [fullCode]);
     const [copied, setCopied] = useState(false);
     const [viewing, setViewing] = useState<Friend | null>(null);
     const [invited, setInvited] = useState<Record<string, number>>({});
@@ -235,12 +266,14 @@ export const FriendsPanel = () => {
 
     const submit = (event: React.FormEvent) => {
         event.preventDefault();
+        const who = lookup !== null && lookup !== 'loading' && lookup.status === 'found' ? lookup.name : null;
         const error = addFriend(code);
         if (error) {
             setMessage(error);
         } else {
-            setMessage('Friend request sent. It goes through as soon as they have DZMZ STREAMZ open.');
+            setMessage(who ? `Friend request sent to ${who}.` : 'Friend request sent. It goes through as soon as they open DZMZ STREAMZ.');
             setCode('');
+            setLookup(null);
         }
     };
 
@@ -278,8 +311,25 @@ export const FriendsPanel = () => {
                             }}
                             onKeyDown={stopKeys}
                         />
-                        <button type={'submit'} className={styles['primary']} disabled={parseCode(code).length !== 8}>Add</button>
                     </div>
+                    {
+                        lookup === 'loading' ?
+                            <div className={styles['lookup']}><span className={styles['muted']}>Looking them up…</span></div>
+                            : lookup !== null && lookup.status === 'found' ?
+                                <div className={styles['lookup']}>
+                                    <Face name={lookup.name} avatar={lookup.avatar} className={styles['lookup-face']} />
+                                    <div className={styles['lookup-name']}>{lookup.name}</div>
+                                    <button type={'submit'} className={styles['primary']}>Send friend request</button>
+                                </div>
+                                : lookup !== null && lookup.status === 'offline' ?
+                                    <div className={styles['lookup']}>
+                                        <div className={styles['muted']}>Nobody with that code is online right now. You can still send it - it goes through when they open DZMZ STREAMZ.</div>
+                                        <button type={'submit'} className={styles['primary']}>Send anyway</button>
+                                    </div>
+                                    : lookup !== null && lookup.status === 'error' ?
+                                        <div className={styles['muted']}>{lookup.message}</div>
+                                        : null
+                    }
                     {message ? <div className={styles['muted']}>{message}</div> : null}
                 </form>
                 <label className={styles['privacy']}>
@@ -294,6 +344,7 @@ export const FriendsPanel = () => {
                         <div className={styles['label']}>Friend requests</div>
                         {incoming.map((request) => (
                             <div key={request.id} className={styles['request']}>
+                                <Face name={request.name} avatar={request.avatar} className={styles['request-face']} />
                                 <span className={styles['request-name']}>{request.name}</span>
                                 <span className={styles['muted']}>{formatCode(request.id)}</span>
                                 <button type={'button'} className={styles['primary']} onClick={() => acceptRequest(request.id)}>Accept</button>
@@ -375,6 +426,7 @@ export const FriendsPanel = () => {
                         <div className={styles['label']}>Waiting for them to accept</div>
                         {outgoing.map((request) => (
                             <div key={request.id} className={styles['request']}>
+                                <Face name={request.name || '?'} avatar={request.avatar} className={styles['request-face']} />
                                 <span className={styles['request-name']}>{request.name || formatCode(request.id)}</span>
                                 <span className={styles['muted']}>{request.name ? formatCode(request.id) : 'sent'}</span>
                                 <button type={'button'} className={styles['ghost']} onClick={() => cancelRequest(request.id)}>Cancel</button>
