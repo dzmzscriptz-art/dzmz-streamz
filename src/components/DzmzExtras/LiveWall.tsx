@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchCatalog } from 'stremio/common/cinemeta';
 import { useExtras, type WallStyle } from 'stremio/common/extras';
+import { SceneCanvas, isScene } from './LiveScenes';
 import styles from './DzmzExtras.less';
 
 // Live wallpapers behind the Board. Turn on and pick a style in
@@ -154,7 +155,7 @@ const Rain = ({ titles, follow }: { titles: Title[], follow: boolean }) => {
 
 const LiveWall = () => {
     const extras = useExtras();
-    const style: WallStyle = (['wall', 'flat', 'rain'] as string[]).includes(extras.wallStyle) ? extras.wallStyle : 'wall';
+    const style: WallStyle = (['wall', 'flat', 'rain'] as string[]).includes(extras.wallStyle) || isScene(extras.wallStyle) ? extras.wallStyle : 'wall';
     const titles = useTitles(extras.liveWall && NEEDS_POSTERS.includes(style));
     const follow = extras.wallFollowMouse;
 
@@ -162,10 +163,11 @@ const LiveWall = () => {
     if (NEEDS_POSTERS.includes(style) && titles.length === 0) return null;
 
     return (
-        <div className={`${styles['wall']} ${styles[`wall-${style}`] ?? ''}`} aria-hidden={'true'}>
+        <div className={`${styles['wall']} ${styles[`wall-${style}`] ?? ''} ${isScene(style) ? styles['wall-scene'] : ''}`} aria-hidden={'true'}>
             {style === 'wall' ? <PosterWall titles={titles} flat={false} follow={follow} /> : null}
             {style === 'flat' ? <PosterWall titles={titles} flat={true} follow={follow} /> : null}
             {style === 'rain' ? <Rain titles={titles} follow={follow} /> : null}
+            {isScene(style) ? <SceneCanvas scene={style} follow={follow} /> : null}
             <div className={styles['wall-shade']} />
         </div>
     );

@@ -311,3 +311,22 @@
         animation: none;
     }
 }
+
+// canvas live backgrounds (not posters)
+.wall .scene {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0.9;
+
+    &.soft {
+        filter: blur(28px) saturate(1.2);
+        transform: scale(1.1);
+    }
+}
+
+// scenes need less darkening than posters
+.wall.wall-scene .wall-shade {
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--background-color-primary) 30%, transparent), color-mix(in srgb, var(--background-color-primary) 50%, transparent));
+}
