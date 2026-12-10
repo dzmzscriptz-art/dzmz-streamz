@@ -336,8 +336,9 @@ try {
                     if ($showAttempts -eq 0) { Show-Splash 'Opening DZMZ STREAMZ...' }
                     $showAttempts++
                     try { [void][DzmzWindow]::Show($ids, 'DZMZ STREAMZ') } catch { Log "Show failed: $_" }
-                    # also ask Stremio itself (opening it again brings its window forward)
-                    if ($showAttempts -eq 1 -or $showAttempts % 3 -eq 0) {
+                    # only if our own way did not work: ask Stremio itself (starting it a second time
+                    # brings its window forward, but that briefly opens a second window - a flash)
+                    if ($showAttempts -ge 4 -and $showAttempts % 3 -eq 1) {
                         Start-Process -FilePath $stremio5 -ArgumentList $appArgs
                     }
                     Start-Sleep -Milliseconds 400

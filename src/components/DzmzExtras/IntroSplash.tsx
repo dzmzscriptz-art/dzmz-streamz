@@ -45,10 +45,20 @@ const IntroSplash = () => {
             window.setTimeout(check, 120);
         };
         check();
-        const fallback = window.setTimeout(() => setStarted(true), 20000);
+        // never wait long: if no signal comes (an older launcher, or opened another way),
+        // start about 3 seconds after the window is visible
+        let fallback = 0;
+        const armFallback = () => {
+            if (document.visibilityState === 'visible' && !fallback) fallback = window.setTimeout(() => setStarted(true), 3000);
+        };
+        armFallback();
+        document.addEventListener('visibilitychange', armFallback);
+        const lastResort = window.setTimeout(() => setStarted(true), 12000);
         return () => {
             cancelled = true;
             window.clearTimeout(fallback);
+            window.clearTimeout(lastResort);
+            document.removeEventListener('visibilitychange', armFallback);
         };
     }, [visible, started]);
 
