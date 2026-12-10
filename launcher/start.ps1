@@ -4,6 +4,10 @@
 #  2. installs packages and rebuilds the app when something changed
 #  3. starts the local app server (https://localhost:8080)
 #  4. opens the app: inside Stremio 5 if installed, otherwise as a Chrome/Edge app window
+param(
+    # set when the launcher restarts itself right after downloading an update
+    [switch]$AfterUpdate
+)
 
 $ErrorActionPreference = 'Stop'
 
@@ -309,7 +313,19 @@ try {
     # ---------- 1. updates ----------
     $needsBuild = $false
     Show-Splash 'Checking for updates...'
-    if (Update-FromGithub) { $needsBuild = $true }
+    if ($AfterUpdate) {
+        # this is the freshly downloaded launcher, started by the old one: build the update
+        $needsBuild = $true
+        Log 'Running the updated launcher'
+    } elseif (Update-FromGithub) {
+        # the rest of this launch (building, opening) must use the NEW launcher code, not the
+        # old copy already running: start the new one and stop this one
+        Log 'Restarting with the updated launcher'
+        try { $script:LauncherLock.ReleaseMutex() } catch { }
+        Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', "`"$(Join-Path $LauncherDir 'start.ps1')`"", '-AfterUpdate')
+        $script:ErrorShown = $true   # keeps the loading box open for the new launcher
+        exit 0
+    }
     Show-Splash 'Starting...'
     # oldest download first, so the newest update always wins
     $updates = Get-ChildItem -Path $RootDir -Filter 'stremio-update*.zip' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime
