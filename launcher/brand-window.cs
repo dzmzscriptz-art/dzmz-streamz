@@ -118,23 +118,16 @@ public static class DzmzWindow
         int shown = 0;
         foreach (IntPtr hwnd in MainWindows(processIds, title))
         {
-            if (!IsWindowVisible(hwnd) && !IsIconic(hwnd) && !IsZoomed(hwnd))
+            if (!IsWindowVisible(hwnd) && !IsIconic(hwnd))
             {
-                // open it far off screen first and let the page draw there, then move it into
-                // place: the first frames (when Windows still shows a plain window) are never seen
-                RECT rect;
-                if (GetWindowRect(hwnd, out rect))
-                {
-                    const uint NOSIZE = 0x0001, NOZORDER = 0x0004, NOACTIVATE = 0x0010;
-                    SetWindowPos(hwnd, IntPtr.Zero, -32000, -32000, 0, 0, NOSIZE | NOZORDER | NOACTIVATE);
-                    ShowWindow(hwnd, 4); // SW_SHOWNOACTIVATE
-                    System.Threading.Thread.Sleep(900);
-                    SetWindowPos(hwnd, IntPtr.Zero, rect.Left, rect.Top, 0, 0, NOSIZE | NOZORDER);
-                }
-                else
-                {
-                    ShowWindow(hwnd, 5);
-                }
+                // show it "cloaked" (fully invisible while it draws), then reveal it in one step:
+                // the first frames, when Windows still shows a plain grey window, are never seen
+                int on = 1, off = 0;
+                DwmSetWindowAttribute(hwnd, 3, ref on, 4);   // DWMWA_TRANSITIONS_FORCEDISABLED: no fade-in animation
+                DwmSetWindowAttribute(hwnd, 13, ref on, 4);  // DWMWA_CLOAK
+                ShowWindow(hwnd, IsZoomed(hwnd) ? 3 : 5);
+                System.Threading.Thread.Sleep(700);
+                DwmSetWindowAttribute(hwnd, 13, ref off, 4); // reveal
             }
             else
             {
@@ -183,6 +176,7 @@ public static class DzmzWindow
                     else SetClassLong32(hwnd, -10, (uint)brush.ToInt32());
                     int on = 1;
                     DwmSetWindowAttribute(hwnd, 20, ref on, 4); // DWMWA_USE_IMMERSIVE_DARK_MODE
+                    DwmSetWindowAttribute(hwnd, 3, ref on, 4);  // DWMWA_TRANSITIONS_FORCEDISABLED
                     InvalidateRect(hwnd, IntPtr.Zero, true);
                 }
                 catch { }

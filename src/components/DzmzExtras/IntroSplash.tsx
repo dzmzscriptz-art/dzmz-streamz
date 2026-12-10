@@ -12,19 +12,43 @@ const IntroSplash = () => {
     const [visible, setVisible] = useState(() => !playedThisLaunch && getExtras().intro && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
     const [leaving, setLeaving] = useState(false);
 
-    // the launcher opens the window hidden for a moment: start the show only once
-    // the window is actually on screen, so the animation and sound line up
-    const [started, setStarted] = useState(() => document.visibilityState === 'visible');
+    // the launcher opens the window hidden and reveals it once it has drawn: the show starts
+    // when the launcher says the window is really on screen, so the animation and sound line up
+    // (outside the desktop app: as soon as the page is visible)
+    const [started, setStarted] = useState(false);
     useEffect(() => {
-        if (!visible || started) return;
-        const onVisible = () => {
-            if (document.visibilityState === 'visible') setStarted(true);
+        if (!visible || started) return undefined;
+        let cancelled = false;
+        let launcher = true;
+        const check = async () => {
+            if (cancelled) return;
+            if (launcher) {
+                try {
+                    const response = await fetch(`${window.location.origin}/dzmz/shown`, { cache: 'no-store' });
+                    const body = response.ok ? await response.json() : null;
+                    if (body && typeof body.shown === 'boolean') {
+                        if (body.shown) {
+                            if (!cancelled) setStarted(true);
+                            return;
+                        }
+                    } else {
+                        launcher = false;
+                    }
+                } catch {
+                    launcher = false;
+                }
+            }
+            if (!launcher && document.visibilityState === 'visible') {
+                if (!cancelled) setStarted(true);
+                return;
+            }
+            window.setTimeout(check, 120);
         };
-        document.addEventListener('visibilitychange', onVisible);
-        const fallback = setTimeout(() => setStarted(true), 8000);
+        check();
+        const fallback = window.setTimeout(() => setStarted(true), 20000);
         return () => {
-            document.removeEventListener('visibilitychange', onVisible);
-            clearTimeout(fallback);
+            cancelled = true;
+            window.clearTimeout(fallback);
         };
     }, [visible, started]);
 

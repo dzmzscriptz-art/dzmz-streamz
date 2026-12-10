@@ -303,7 +303,8 @@ try {
         # the window starts dark instead of white, and is only shown once the page has drawn
         $env:WEBVIEW2_DEFAULT_BACKGROUND_COLOR = 'FF0A0A14'
         $ReadyFile = Join-Path $env:TEMP 'dzmz-streamz-ready.txt'
-        Remove-Item $ReadyFile -Force -ErrorAction SilentlyContinue
+        $ShownFile = Join-Path $env:TEMP 'dzmz-streamz-shown.txt'
+        Remove-Item $ReadyFile, $ShownFile -Force -ErrorAction SilentlyContinue
         Start-Process -FilePath $stremio5 -ArgumentList ($appArgs + '--start-hidden')
         $icon = Join-Path $LauncherDir 'DZMZ-STREAMZ.ico'
         $relaunch = "`"$env:WINDIR\System32\wscript.exe`" `"$(Join-Path $LauncherDir 'DZMZ STREAMZ.vbs')`""
@@ -342,12 +343,15 @@ try {
                     Start-Sleep -Milliseconds 400
                     if ([DzmzWindow]::IsShown($ids, 'DZMZ STREAMZ')) {
                         $shown = $true
+                        # tells the page the window is really on screen: the intro and its whoosh start now
+                        Set-Content -Path $ShownFile -Value (Get-Date -Format o) -ErrorAction SilentlyContinue
                         Close-Splash
                         Log "Window shown (attempt $showAttempts)"
                     } else {
                         $nextShowAttempt = (Get-Date).AddMilliseconds(700)
                         if ($showAttempts -ge 25) {
                             $shown = $true
+                            Set-Content -Path $ShownFile -Value (Get-Date -Format o) -ErrorAction SilentlyContinue
                             Close-Splash
                             Log 'Window did not report as visible after 25 attempts'
                         }
