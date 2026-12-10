@@ -228,7 +228,7 @@ ${NOT_IN_PLAYER}::before {
 `,
     neon: `
 [class*="meta-item-container-"]:is(:hover, :focus-within, .selected, .active, .hovered) [class*="poster-container-"] {
-    box-shadow: 0 0 0 0.18rem var(--accent-background-color), 0 0 1.2rem 0.15rem var(--accent-background-color), 0 0 2.8rem 0.3rem var(--action-background-color) !important;
+    box-shadow: 0 0 0 0.18rem var(--accent-background-color), 0 0 0.55rem 0.1rem var(--accent-background-color), 0 0 0.9rem 0.1rem color-mix(in srgb, var(--action-background-color) 70%, transparent) !important;
 }
 [class*="nav-tab-button-container-"].selected [class*="icon-"] { filter: drop-shadow(0 0 0.45rem var(--accent-background-color)); }
 [class*="nav-tab-button-container-"].selected [class*="label-"] { text-shadow: 0 0 0.6rem var(--accent-background-color); overflow: visible !important; }

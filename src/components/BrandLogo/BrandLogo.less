@@ -1,5 +1,8 @@
 .brand-logo {
     position: relative;
+    // glows spill outside the letters; nothing here may cut them into a box
+    overflow: visible;
+    padding: 0.35rem 0.5rem;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -13,6 +16,7 @@
 
     .top {
         position: relative;
+        overflow: visible;
         font-size: 1.55rem;
         letter-spacing: 0.12em;
         background: linear-gradient(90deg, var(--accent-background-color), var(--action-background-color));
@@ -35,6 +39,7 @@
     }
 
     .bottom {
+        overflow: visible;
         margin-top: 0.2rem;
         font-size: 0.62rem;
         letter-spacing: 0.52em;

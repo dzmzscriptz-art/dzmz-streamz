@@ -175,20 +175,20 @@ ${POSTER} ${POSTER_BOX} { transition: transform 120ms ease-out; transform: persp
 `,
     float: `
 ${POSTER} ${POSTER_BOX} { transition: transform 260ms cubic-bezier(.2,.8,.2,1), filter 260ms ease; }
-${HOVER} ${POSTER_BOX} { transform: translateY(-0.7rem) scale(1.03); filter: drop-shadow(0 1.2rem 1.2rem rgba(0, 0, 0, 0.55)); }
+${HOVER} ${POSTER_BOX} { transform: translateY(-0.7rem) scale(1.03); filter: drop-shadow(0 0.5rem 0.4rem rgba(0, 0, 0, 0.55)); }
 `,
     zoom: `
 ${POSTER} ${POSTER_BOX} { transition: transform 220ms ease; }
-${HOVER} ${POSTER_BOX} { transform: scale(1.12); z-index: 2; }
+${HOVER} ${POSTER_BOX} { transform: scale(1.07); z-index: 2; }
 `,
     neon: `
-${HOVER} ${POSTER_BOX} { filter: drop-shadow(0 0 0.5rem var(--accent-background-color)) drop-shadow(0 0 1.4rem var(--action-background-color)); }
+${HOVER} ${POSTER_BOX} { filter: drop-shadow(0 0 0.35rem var(--accent-background-color)) drop-shadow(0 0 0.7rem var(--action-background-color)); }
 `,
     pulse: `
 ${HOVER} ${POSTER_BOX} { animation: dzfx-pulse 1.5s ease-in-out infinite; }
 @keyframes dzfx-pulse {
     0%, 100% { filter: drop-shadow(0 0 0.3rem var(--accent-background-color)); transform: scale(1.02); }
-    50% { filter: drop-shadow(0 0 1.5rem var(--action-background-color)) drop-shadow(0 0 0.6rem var(--accent-background-color)); transform: scale(1.06); }
+    50% { filter: drop-shadow(0 0 0.75rem var(--action-background-color)) drop-shadow(0 0 0.4rem var(--accent-background-color)); transform: scale(1.05); }
 }
 `,
     holo: `
