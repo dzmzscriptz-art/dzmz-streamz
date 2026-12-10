@@ -36,20 +36,29 @@ function Log($message) {
 }
 
 # small status window, so a click on the icon always shows something right away
+# the desktop icon already opened the status window; this keeps its text current
+function Test-Splash {
+    try {
+        $splashPid = [int](Get-Content "$SplashFile.pid" -Raw -ErrorAction Stop).Trim()
+        return [bool](Get-Process -Id $splashPid -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'powershell*' })
+    } catch {
+        return $false
+    }
+}
+
 function Show-Splash($text) {
     try {
         Set-Content -Path $SplashFile -Value $text -Encoding ASCII
-        if (-not $script:SplashOn) {
-            Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', "`"$(Join-Path $LauncherDir 'splash.ps1')`"", '-StatusFile', "`"$SplashFile`"", '-ParentPid', $PID)
-            $script:SplashOn = $true
+        if (-not $script:SplashOn -and -not (Test-Splash)) {
+            Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', "`"$(Join-Path $LauncherDir 'splash.ps1')`"", '-StatusFile', "`"$SplashFile`"")
         }
+        $script:SplashOn = $true
     } catch {
         Log "Splash failed: $_"
     }
 }
 
 function Close-Splash {
-    if (-not $script:SplashOn) { return }
     try { Set-Content -Path $SplashFile -Value 'CLOSE' -Encoding ASCII } catch { }
     $script:SplashOn = $false
 }
@@ -383,4 +392,6 @@ try {
     Log "ERROR: $_"
     Popup "Something went wrong starting DZMZ STREAMZ:`n`n$_"
     exit 1
+} finally {
+    if ($script:SplashOn -or (Test-Splash)) { Close-Splash }
 }

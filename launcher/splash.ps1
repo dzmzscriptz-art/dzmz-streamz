@@ -6,6 +6,16 @@ param(
     [int]$ParentPid = 0
 )
 
+# only one status window at a time (double-clicks, or the launcher asking again)
+$PidFile = "$StatusFile.pid"
+try {
+    if (Test-Path $PidFile) {
+        $other = [int](Get-Content $PidFile -Raw).Trim()
+        if ($other -ne $PID -and (Get-Process -Id $other -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'powershell*' })) { exit 0 }
+    }
+    Set-Content -Path $PidFile -Value $PID -Encoding ASCII
+} catch { }
+
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
@@ -68,13 +78,18 @@ $form.Add_MouseMove({
 })
 
 $started = Get-Date
+$lastChange = Get-Date
+$lastText = ''
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 250
 $timer.Add_Tick({
     $text = $null
     try { if (Test-Path $StatusFile) { $text = (Get-Content $StatusFile -Raw -ErrorAction Stop).Trim() } } catch { }
+    if ($text -ne $script:lastText) { $script:lastText = $text; $script:lastChange = Get-Date }
     $parentGone = $ParentPid -gt 0 -and -not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)
-    if ($text -eq 'CLOSE' -or $parentGone -or ((Get-Date) - $started).TotalMinutes -gt 30) {
+    # safety: never stay up forever if the launcher stopped without saying so
+    $stale = ((Get-Date) - $script:lastChange).TotalMinutes -gt 15
+    if ($text -eq 'CLOSE' -or $parentGone -or $stale -or ((Get-Date) - $started).TotalMinutes -gt 45) {
         $timer.Stop()
         $form.Close()
         return
@@ -84,3 +99,4 @@ $timer.Add_Tick({
 $timer.Start()
 
 [void]$form.ShowDialog()
+try { if ((Get-Content $PidFile -Raw).Trim() -eq "$PID") { Remove-Item $PidFile -Force } } catch { }
