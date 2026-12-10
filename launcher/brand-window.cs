@@ -141,6 +141,58 @@ public static class DzmzWindow
         return null;
     }
 
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc callback, IntPtr lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder name, int max);
+    [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr hwnd);
+
+    static string ClassOf(IntPtr hwnd)
+    {
+        StringBuilder name = new StringBuilder(128);
+        GetClassName(hwnd, name, name.Capacity);
+        return name.ToString();
+    }
+
+    // Stremio's own splash screen is a picture control ("Static") on its window: hide it, so
+    // its logo is never seen (our DZMZ box sits on the window instead). Returns how many.
+    public static int HideSplash(int[] processIds, string title)
+    {
+        int hidden = 0;
+        foreach (IntPtr main in MainWindows(processIds, title))
+        {
+            IntPtr parent = main;
+            EnumChildWindows(main, delegate (IntPtr child, IntPtr lParam)
+            {
+                if (GetParent(child) == parent && IsWindowVisible(child) && ClassOf(child).Equals("Static", StringComparison.OrdinalIgnoreCase))
+                {
+                    ShowWindow(child, 0); // SW_HIDE
+                    hidden++;
+                }
+                return true;
+            }, IntPtr.Zero);
+        }
+        return hidden;
+    }
+
+    // what is on the window, for the log ("Static 1, Chrome_WidgetWin_0 1, ...")
+    public static string ChildClasses(int[] processIds, string title)
+    {
+        Dictionary<string, int> counts = new Dictionary<string, int>();
+        foreach (IntPtr main in MainWindows(processIds, title))
+        {
+            IntPtr parent = main;
+            EnumChildWindows(main, delegate (IntPtr child, IntPtr lParam)
+            {
+                if (GetParent(child) != parent) return true;
+                string key = ClassOf(child) + (IsWindowVisible(child) ? "" : "(hidden)");
+                counts[key] = counts.ContainsKey(key) ? counts[key] + 1 : 1;
+                return true;
+            }, IntPtr.Zero);
+        }
+        List<string> parts = new List<string>();
+        foreach (KeyValuePair<string, int> pair in counts) parts.Add(pair.Key + " " + pair.Value);
+        return string.Join(", ", parts.ToArray());
+    }
+
     // Shows the window normally. The launcher covers its spot with the loading screen first,
     // so its first frames (before the page has drawn) are never seen.
     public static int Show(int[] processIds, string title)
@@ -202,6 +254,8 @@ public static class DzmzWindow
                     int on = 1;
                     DwmSetWindowAttribute(hwnd, 20, ref on, 4); // DWMWA_USE_IMMERSIVE_DARK_MODE
                     DwmSetWindowAttribute(hwnd, 3, ref on, 4);  // DWMWA_TRANSITIONS_FORCEDISABLED
+                    int border = 0x00140A0A;                     // dark window border, not the white line
+                    DwmSetWindowAttribute(hwnd, 34, ref border, 4); // DWMWA_BORDER_COLOR (Windows 11)
                     InvalidateRect(hwnd, IntPtr.Zero, true);
                 }
                 catch { }

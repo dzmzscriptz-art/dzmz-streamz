@@ -459,6 +459,9 @@ try {
         $hadView = $false
         $viewMissing = 0
         $loops = 0
+        $boxClosed = $false
+        $shownAt = $null
+        $loggedChildren = $false
         while ($true) {
             $processes = @(Get-Process -Name 'stremio-shell-ng' -ErrorAction SilentlyContinue)
             if ($processes.Count -gt 0) {
@@ -468,17 +471,35 @@ try {
                 # our name and icon on the window (kept up while it is open)
                 try { [void][DzmzWindow]::Apply($ids, 'DZMZ STREAMZ', $icon, 'DZMZ.STREAMZ', $relaunch) } catch { Log "Branding failed: $_" }
 
+                $readyAge = if (Test-Path $ReadyFile) { ((Get-Date) - (Get-Item $ReadyFile).LastWriteTime).TotalMilliseconds } else { -1 }
+                # Stremio's own splash logo: hidden as soon as it appears (the DZMZ box shows instead)
+                if (-not $boxClosed) {
+                    try { [void][DzmzWindow]::HideSplash($ids, 'DZMZ STREAMZ') } catch { }
+                }
+
                 if (-not $shown -and [DzmzWindow]::IsShown($ids, 'DZMZ STREAMZ')) {
                     $shown = $true
-                    # the window (with Stremio's splash in it) is up: our small box can go,
-                    # and the intro may start once Stremio's splash is gone
+                    $shownAt = Get-Date
+                    Log 'Window shown'
+                    # the DZMZ box moves to the middle of the window and stays there while the page loads
+                    try {
+                        $rect = [DzmzWindow]::CoverRect($ids, 'DZMZ STREAMZ')
+                        if ($rect) { Set-Content -Path $SplashFile -Value "CENTER`n$rect" -Encoding ASCII }
+                    } catch { }
+                }
+                if ($shown -and -not $loggedChildren -and (Get-Date) -gt $shownAt.AddMilliseconds(500)) {
+                    $loggedChildren = $true
+                    try { Log "Window parts: $([DzmzWindow]::ChildClasses($ids, 'DZMZ STREAMZ'))" } catch { }
+                }
+                # the page is ready (Stremio takes its splash away now): the box fills up and
+                # goes, and the intro starts
+                if ($shown -and -not $boxClosed -and ($readyAge -ge 0 -or (Get-Date) -gt $shownAt.AddSeconds(15))) {
+                    $boxClosed = $true
                     Set-Content -Path $ShownFile -Value (Get-Date -Format o) -ErrorAction SilentlyContinue
                     Close-Splash
-                    Log 'Window shown'
                 }
 
                 # the page never loaded (white/stuck): start Stremio again once
-                $readyAge = if (Test-Path $ReadyFile) { ((Get-Date) - (Get-Item $ReadyFile).LastWriteTime).TotalMilliseconds } else { -1 }
                 if (-not $stuckRestarted -and $readyAge -lt 0 -and (Get-Date) -gt $firstSeen.AddSeconds(25)) {
                     Log 'The page did not load in 25 s - starting Stremio again'
                     $stuckRestarted = $true
@@ -510,7 +531,8 @@ try {
                 if (-not $shown) { Close-Splash }
                 break
             }
-            if ($shown -and $readyAge -ge 0) { Start-Sleep -Milliseconds 1500 } else { Start-Sleep -Milliseconds 100 }
+            # quick checks while it opens (catch Stremio's logo before it is seen), slow once open
+            if ($boxClosed) { Start-Sleep -Milliseconds 1500 } else { Start-Sleep -Milliseconds 25 }
         }
         exit 0
     }

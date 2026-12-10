@@ -332,6 +332,15 @@ $timer.Add_Tick({
         return
     }
     if ($text -eq 'REVEAL') { Start-Reveal; return }
+    if ($text -and $text.StartsWith('CENTER')) {
+        # sit in the middle of the app window while it loads
+        $r = @(((($text -split "`n") | Select-Object -Skip 1 -First 1).Trim() -split ',') | ForEach-Object { [int]$_ })
+        if ($r.Count -eq 4) {
+            $form.Location = New-Object System.Drawing.Point(($r[0] + [int](($r[2] - $form.Width) / 2)), ($r[1] + [int](($r[3] - $form.Height) / 2)))
+            $script:target = 100
+        }
+        return
+    }
     if ($text -and $text.StartsWith('ERROR')) {
         # stays open until Close is pressed
         if (-not $script:errorMode) { Set-UpdateMode $false; Enter-ErrorMode (($text -split "`n") | ForEach-Object { $_.Trim() }) }
