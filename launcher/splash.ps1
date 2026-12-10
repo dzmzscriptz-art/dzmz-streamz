@@ -73,7 +73,9 @@ $form.Controls.Add($bar)
 # error mode: message, "Copy log" and "Close" (shown instead of any console window)
 $red = [System.Drawing.Color]::FromArgb(255, 255, 90, 110)
 $script:errorMode = $false
-$script:logPaths = @()
+$script:logPaths = @((Join-Path $PSScriptRoot 'launcher.log'), (Join-Path $PSScriptRoot 'build.log'))
+$buildLogPath = Join-Path $PSScriptRoot 'build.log'
+$script:updateMode = $false
 
 function New-Button($text, $x) {
     $b = New-Object System.Windows.Forms.Button
@@ -91,7 +93,7 @@ function New-Button($text, $x) {
 $copyButton = New-Button 'Copy log' 60
 $closeButton = New-Button 'Close' 230
 $closeButton.Add_Click({ $form.Close() })
-$copyButton.Add_Click({
+function Copy-Log {
     $parts = @("DZMZ STREAMZ log - $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')", "Problem: $($status.Text)", '')
     foreach ($path in $script:logPaths) {
         if ($path -and (Test-Path $path)) {
@@ -102,11 +104,62 @@ $copyButton.Add_Click({
     }
     try {
         [System.Windows.Forms.Clipboard]::SetText(($parts -join "`r`n"))
-        $copyButton.Text = 'Copied!'
+        return $true
     } catch {
-        $copyButton.Text = 'Copy failed'
+        return $false
     }
-})
+}
+$copyButton.Add_Click({ if (Copy-Log) { $copyButton.Text = 'Copied!' } else { $copyButton.Text = 'Copy failed' } })
+
+# while an update installs/builds: the newest output line, small, at the bottom, plus "Copy log"
+$codeLine = New-Object System.Windows.Forms.Label
+$codeLine.Font = New-Object System.Drawing.Font('Consolas', 8)
+$codeLine.ForeColor = [System.Drawing.Color]::FromArgb(255, 120, 200, 220)
+$codeLine.BackColor = [System.Drawing.Color]::FromArgb(255, 6, 5, 14)
+$codeLine.AutoSize = $false
+$codeLine.AutoEllipsis = $true
+$codeLine.SetBounds(12, 128, 416, 18)
+$codeLine.Visible = $false
+$form.Controls.Add($codeLine)
+
+$copyLink = New-Object System.Windows.Forms.LinkLabel
+$copyLink.Text = 'Copy log'
+$copyLink.Font = New-Object System.Drawing.Font('Segoe UI', 8)
+$copyLink.LinkColor = $accent
+$copyLink.ActiveLinkColor = $pink
+$copyLink.AutoSize = $false
+$copyLink.TextAlign = 'MiddleRight'
+$copyLink.SetBounds(320, 150, 108, 18)
+$copyLink.Visible = $false
+$copyLink.Add_LinkClicked({ if (Copy-Log) { $copyLink.Text = 'Copied!' } else { $copyLink.Text = 'Copy failed' } })
+$form.Controls.Add($copyLink)
+
+function Set-UpdateMode($on) {
+    if ($script:updateMode -eq $on) { return }
+    $script:updateMode = $on
+    $codeLine.Visible = $on
+    $copyLink.Visible = $on
+    $copyLink.Text = 'Copy log'
+    if ($on) { $form.Height = 176 } else { $form.Height = 150 }
+    $form.Invalidate()
+}
+
+function Get-LastOutputLine {
+    try {
+        $fs = [System.IO.File]::Open($buildLogPath, 'Open', 'Read', 'ReadWrite')
+        try {
+            $len = $fs.Length
+            $fs.Position = [Math]::Max(0, $len - 4096)
+            $reader = New-Object System.IO.StreamReader($fs)
+            $tail = $reader.ReadToEnd()
+        } finally { $fs.Dispose() }
+        # strip colour codes; webpack rewrites its progress line with carriage returns
+        $tail = [regex]::Replace($tail, "\x1B\[[0-9;?]*[A-Za-z]", '')
+        $lines = $tail -split "[\r\n]+" | ForEach-Object { $_.Trim() } | Where-Object { $_ }
+        if ($lines) { return @($lines)[-1] }
+    } catch { }
+    return ''
+}
 
 function Enter-ErrorMode($lines) {
     $script:errorMode = $true
@@ -159,7 +212,7 @@ $timer.Add_Tick({
     if ($text -ne $script:lastText) { $script:lastText = $text; $script:lastChange = Get-Date }
     if ($text -and $text.StartsWith('ERROR')) {
         # stays open until Close is pressed
-        if (-not $script:errorMode) { Enter-ErrorMode (($text -split "`n") | ForEach-Object { $_.Trim() }) }
+        if (-not $script:errorMode) { Set-UpdateMode $false; Enter-ErrorMode (($text -split "`n") | ForEach-Object { $_.Trim() }) }
         return
     }
     if ($script:errorMode) {
@@ -175,6 +228,12 @@ $timer.Add_Tick({
         return
     }
     if ($text -and $status.Text -ne $text) { $status.Text = $text }
+    $updating = [bool]($text -and ($text.StartsWith('Installing') -or $text.StartsWith('Building')))
+    Set-UpdateMode $updating
+    if ($updating) {
+        $line = Get-LastOutputLine
+        if ($line -and $codeLine.Text -ne $line) { $codeLine.Text = $line }
+    }
     # long build: show it is still working
     if ($text -and $text.StartsWith('Building')) {
         $mins = [int][Math]::Floor(((Get-Date) - $script:lastChange).TotalMinutes)
