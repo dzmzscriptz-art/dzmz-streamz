@@ -25,7 +25,6 @@ const ALL_TABS = [
     { id: 'swipes', label: 'Your Swipes', icon: 'thumbs-up', href: '/swipes' },
     { id: 'wheel', label: 'Wheel', icon: 'rotate', iconOutline: 'rotate', href: '/wheel' },
     { id: 'stats', label: 'Stats', icon: 'speed', iconOutline: 'speed', href: '/stats' },
-    { id: 'calendar', label: 'Calendar', icon: 'calendar', href: '/calendar' },
     { id: 'addons', label: 'ADDONS', icon: 'addons', href: '/addons' },
     { id: 'settings', label: 'SETTINGS', icon: 'settings', href: '/settings' },
 ] as const;

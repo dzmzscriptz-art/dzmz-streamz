@@ -15,7 +15,6 @@ const TABS = [
     { id: 'swipes', label: 'Your Swipes', icon: 'thumbs-up', to: '/swipes' },
     { id: 'wheel', label: 'Wheel', icon: 'rotate', iconOutline: 'rotate', to: '/wheel' },
     { id: 'stats', label: 'Stats', icon: 'speed', iconOutline: 'speed', to: '/stats' },
-    { id: 'calendar', label: 'Calendar', icon: 'calendar', to: '/calendar' },
     { id: 'addons', label: 'ADDONS', icon: 'addons', to: '/addons' },
     { id: 'settings', label: 'SETTINGS', icon: 'settings', to: '/settings' },
 ];
