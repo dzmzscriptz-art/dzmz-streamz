@@ -64,11 +64,78 @@ $status.TextAlign = 'MiddleCenter'
 $status.SetBounds(10, 66, 420, 28)
 $form.Controls.Add($status)
 
-$bar = New-Object System.Windows.Forms.ProgressBar
-$bar.Style = 'Marquee'
-$bar.MarqueeAnimationSpeed = 25
+# progress bar that really fills: each step has a range, and long steps (install, build)
+# fill over the time they took last time on this PC, slowing down near the end of the range
+$bar = New-Object System.Windows.Forms.PictureBox
 $bar.SetBounds(40, 106, 360, 10)
+$bar.BackColor = [System.Drawing.Color]::FromArgb(255, 30, 26, 52)
 $form.Controls.Add($bar)
+$script:shown = 0.0     # what the bar shows now (0-100)
+$script:target = 0.0    # where it is heading
+$script:stepKey = ''
+$script:stepStart = Get-Date
+$script:closing = $false
+$bar.Add_Paint({
+    param($s, $e)
+    $w = [int]([Math]::Round($s.Width * $script:shown / 100.0))
+    if ($w -gt 0) {
+        $rect = New-Object System.Drawing.Rectangle(0, 0, $s.Width, $s.Height)
+        $brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush($rect, $pink, $accent, 0.0)
+        $e.Graphics.FillRectangle($brush, 0, 0, $w, $s.Height)
+        $brush.Dispose()
+    }
+})
+
+$stepTimes = @{ 'pnpm install' = 60; 'pnpm build' = 240 }
+try {
+    Get-Content (Join-Path $PSScriptRoot '.step-times') -ErrorAction Stop | ForEach-Object {
+        $kv = $_ -split '=', 2
+        if ($kv.Count -eq 2 -and [int]$kv[1] -gt 5) { $stepTimes[$kv[0]] = [int]$kv[1] }
+    }
+} catch { }
+
+# step -> start %, end %, seconds it usually takes (0 = jump straight to the end %)
+function Get-Step($text) {
+    if (-not $text) { return $null }
+    if ($text.StartsWith('Checking')) { return @('check', 4, 10, 4) }
+    if ($text.StartsWith('Downloading')) { return @('download', 10, 20, 15) }
+    if ($text.StartsWith('Copying')) { return @('copy', 20, 25, 5) }
+    if ($text.StartsWith('Installing')) { return @('install', 25, 45, $stepTimes['pnpm install']) }
+    if ($text.StartsWith('Building')) { return @('build', 45, 97, $stepTimes['pnpm build']) }
+    if ($text.StartsWith('Opening')) { return @('open', 97, 100, 0) }
+    if ($text.StartsWith('Starting')) { return @('start', 2, 30, 6) }
+    return $null
+}
+
+function Update-Target($text) {
+    $step = Get-Step $text
+    if (-not $step) { return }
+    if ($step[0] -ne $script:stepKey) { $script:stepKey = $step[0]; $script:stepStart = Get-Date }
+    $from = [double]$step[1]; $to = [double]$step[2]; $secs = [double]$step[3]
+    if ($secs -le 0) { $value = $to }
+    else {
+        $t = ((Get-Date) - $script:stepStart).TotalSeconds
+        # reaches ~90% of the range at the usual time, then creeps on, never past the end
+        $value = $from + ($to - $from) * (1 - [Math]::Exp(-2.3 * $t / $secs))
+    }
+    # never goes backwards
+    if ($value -gt $script:target) { $script:target = $value }
+}
+
+$anim = New-Object System.Windows.Forms.Timer
+$anim.Interval = 30
+$anim.Add_Tick({
+    $diff = $script:target - $script:shown
+    if ([Math]::Abs($diff) -gt 0.05) {
+        $script:shown += $diff * 0.18
+        $bar.Invalidate()
+    }
+    if ($script:closing -and $script:shown -ge 99.5) {
+        $anim.Stop()
+        $form.Close()
+    }
+})
+$anim.Start()
 
 # error mode: message, "Copy log" and "Close" (shown instead of any console window)
 $red = [System.Drawing.Color]::FromArgb(255, 255, 90, 110)
@@ -222,23 +289,30 @@ $timer.Add_Tick({
     $parentGone = $ParentPid -gt 0 -and -not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)
     # safety: never stay up forever if the launcher stopped without saying so
     $stale = ((Get-Date) - $script:lastChange).TotalMinutes -gt 30
+    if ($text -eq 'CLOSE' -and -not $parentGone -and $script:shown -lt 99.5 -and $script:shown -gt 1) {
+        # the app is opening: fill the bar the last bit, then close
+        $timer.Stop()
+        $script:target = 100
+        $script:closing = $true
+        return
+    }
     if ($text -eq 'CLOSE' -or $parentGone -or $stale -or ((Get-Date) - $started).TotalMinutes -gt 45) {
         $timer.Stop()
         $form.Close()
         return
     }
+    Update-Target $text
     if ($text -and $status.Text -ne $text) { $status.Text = $text }
     $updating = [bool]($text -and ($text.StartsWith('Installing') -or $text.StartsWith('Building')))
+    $inUpdate = [bool]($text -and ($updating -or $text.StartsWith('Downloading') -or $text.StartsWith('Copying')))
     Set-UpdateMode $updating
     if ($updating) {
         $line = Get-LastOutputLine
         if ($line -and $codeLine.Text -ne $line) { $codeLine.Text = $line }
     }
-    # long build: show it is still working
-    if ($text -and $text.StartsWith('Building')) {
-        $mins = [int][Math]::Floor(((Get-Date) - $script:lastChange).TotalMinutes)
-        $secs = [int](((Get-Date) - $script:lastChange).TotalSeconds) % 60
-        $status.Text = "$text  $mins`:$('{0:D2}' -f $secs)"
+    # during an update: show how far along it is
+    if ($inUpdate) {
+        $status.Text = "$text  $([int][Math]::Floor($script:target))%"
     }
 })
 $timer.Start()

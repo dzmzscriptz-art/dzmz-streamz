@@ -88,7 +88,6 @@ const IntroSplash = () => {
                 <div className={styles['intro-top']} data-text={'DZMZ'}>DZMZ</div>
                 <div className={styles['intro-bottom']}>STREAMZ</div>
             </div>
-            <div className={styles['intro-flash']} />
             <div className={styles['intro-skip']}>click to skip</div>
         </div>
     );

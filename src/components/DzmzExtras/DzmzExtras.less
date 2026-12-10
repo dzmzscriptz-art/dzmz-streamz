@@ -92,15 +92,6 @@
         }
     }
 
-    .intro-flash {
-        position: absolute;
-        inset: 0;
-        background: #ffffff;
-        pointer-events: none;
-        opacity: 0;
-        animation: intro-flash 2.6s ease both;
-    }
-
     .intro-skip {
         position: absolute;
         bottom: 2rem;
@@ -142,12 +133,6 @@
 @keyframes intro-spread {
     from { letter-spacing: 0.1em; opacity: 0; }
     to { letter-spacing: 0.9em; opacity: 1; }
-}
-
-@keyframes intro-flash {
-    0%, 30% { opacity: 0; }
-    33% { opacity: 0.55; }
-    40%, 100% { opacity: 0; }
 }
 
 // ---------------- achievement toast ----------------

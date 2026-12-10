@@ -151,7 +151,7 @@ function Update-FromGithub {
     try {
         $zip = Join-Path $temp 'update.zip'
         Invoke-WebRequest -Uri "https://codeload.github.com/$line/zip/$sha" -OutFile $zip -Headers @{ 'User-Agent' = 'DZMZ-STREAMZ' } -UseBasicParsing -TimeoutSec 300
-        Show-Splash 'Installing update...'
+        Show-Splash 'Copying update...'
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, (Join-Path $temp 'x'))
         $top = Get-ChildItem (Join-Path $temp 'x') -Directory | Select-Object -First 1
@@ -235,10 +235,23 @@ try {
             @{ Text = 'Installing the update...'; Cmd = 'pnpm install' },
             @{ Text = 'Building the update...'; Cmd = 'pnpm build' }
         )
+        # how long each step took last time, so the status box can fill its bar at the right speed
+        $stepTimesFile = Join-Path $LauncherDir '.step-times'
         foreach ($step in $buildSteps) {
             Show-Splash $step.Text
             $command = "cd /d `"$ProjectDir`" && call $($step.Cmd) >> `"$BuildLog`" 2>&1"
+            $watch = [System.Diagnostics.Stopwatch]::StartNew()
             $build = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $command -WindowStyle Hidden -Wait -PassThru
+            if ($build.ExitCode -eq 0) {
+                try {
+                    $times = @{}
+                    if (Test-Path $stepTimesFile) {
+                        Get-Content $stepTimesFile | ForEach-Object { $kv = $_ -split '=', 2; if ($kv.Count -eq 2) { $times[$kv[0]] = $kv[1] } }
+                    }
+                    $times[$step.Cmd] = [int]$watch.Elapsed.TotalSeconds
+                    Set-Content -Path $stepTimesFile -Value ($times.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -Encoding ASCII
+                } catch { }
+            }
             if ($build.ExitCode -ne 0) {
                 Log "$($step.Cmd) failed with exit code $($build.ExitCode)"
                 Show-Error "The update failed ($($step.Cmd)). Press Copy log and send it to Claude."
