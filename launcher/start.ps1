@@ -470,6 +470,9 @@ try {
         # draws behind that splash and Stremio removes it once the page says it is ready, so
         # there is never an empty window (the same way plain Stremio opens without a flash)
         $env:WEBVIEW2_DEFAULT_BACKGROUND_COLOR = 'FF0A0A14'
+        # keep drawing the page while Windows hides the window (normally the web view stops
+        # drawing when it thinks nobody can see it - that is what made the empty flash)
+        $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--disable-features=CalculateNativeWinOcclusion'
         $ReadyFile = Join-Path $env:TEMP 'dzmz-streamz-ready.txt'
         $ShownFile = Join-Path $env:TEMP 'dzmz-streamz-shown.txt'
         Remove-Item $ReadyFile, $ShownFile -Force -ErrorAction SilentlyContinue
@@ -509,27 +512,37 @@ try {
                     } catch { }
                 }
 
+                # the window is made invisible the moment it exists: it opens and loads out of
+                # sight while the DZMZ box shows, and appears only once the page is ready
+                # (moved off the screen - Windows does not let us hide another program's window)
+                if (-not $boxClosed) {
+                    try {
+                        $away = [DzmzWindow]::MoveAway($ids, 'DZMZ STREAMZ')
+                        if ($away -ne 0 -and -not $cloaked) {
+                            $cloaked = $true
+                            $windowAt = Get-Date
+                            Log "Window moved out of sight while it loads: $away (after $([int]((Get-Date) - $firstSeen).TotalMilliseconds) ms, visible yet: $([DzmzWindow]::IsShown($ids, 'DZMZ STREAMZ')))"
+                        }
+                    } catch { Log "Moving the window away failed: $_" }
+                }
                 if (-not $shown -and [DzmzWindow]::IsShown($ids, 'DZMZ STREAMZ')) {
                     $shown = $true
                     $shownAt = Get-Date
-                    Log 'Window shown'
-                    # the DZMZ card moves to the middle of the window (over Stremio's logo) and stays
-                    # there while the page loads
-                    try {
-                        $rect = [DzmzWindow]::CoverRect($ids, 'DZMZ STREAMZ')
-                        if ($rect) { Set-Content -Path $SplashFile -Value "CENTER`n$rect" -Encoding ASCII }
-                    } catch { }
+                    if ($null -eq $windowAt) { $windowAt = $shownAt }
                 }
                 if ($shown -and -not $loggedChildren -and (Get-Date) -gt $shownAt.AddMilliseconds(500)) {
                     $loggedChildren = $true
                     try { Log "Window parts: $([DzmzWindow]::ChildClasses($ids, 'DZMZ STREAMZ'))" } catch { }
                 }
-                # the page is ready: the card goes and the intro starts at the same moment
-                if ($shown -and -not $boxClosed -and ($readyAge -ge 0 -or (Get-Date) -gt $shownAt.AddSeconds(15))) {
+                # the page is ready: the window appears (already drawn), the box goes and the intro
+                # starts. If no ready signal comes, show it after 15 s anyway.
+                if ($null -ne $windowAt -and -not $boxClosed -and ($readyAge -ge 0 -or (Get-Date) -gt $windowAt.AddSeconds(15))) {
                     $boxClosed = $true
+                    if ($readyAge -ge 0) { Start-Sleep -Milliseconds 150 }
                     Set-Content -Path $ShownFile -Value (Get-Date -Format o) -ErrorAction SilentlyContinue
+                    try { Log "Window moved back: $([DzmzWindow]::MoveBack($ids, 'DZMZ STREAMZ'))" } catch { Log "Moving the window back failed: $_" }
                     Close-Splash
-                    Log "Page ready, card closed ($([int]((Get-Date) - $firstSeen).TotalMilliseconds) ms after Stremio started)"
+                    Log "Window shown ($([int]((Get-Date) - $firstSeen).TotalMilliseconds) ms after Stremio started; page ready: $($readyAge -ge 0))"
                 }
 
                 # the page never loaded (white/stuck): start Stremio again once
