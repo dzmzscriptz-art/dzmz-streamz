@@ -23,6 +23,10 @@ public static class DzmzWindow
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr hwnd);
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr hwnd);
     [DllImport("gdi32.dll")] static extern IntPtr CreateSolidBrush(uint color);
     [DllImport("user32.dll", EntryPoint = "SetClassLongPtrW")] static extern IntPtr SetClassLongPtr64(IntPtr hwnd, int index, IntPtr value);
     [DllImport("user32.dll", EntryPoint = "SetClassLongW")] static extern uint SetClassLong32(IntPtr hwnd, int index, uint value);
@@ -114,7 +118,28 @@ public static class DzmzWindow
         int shown = 0;
         foreach (IntPtr hwnd in MainWindows(processIds, title))
         {
-            ShowWindow(hwnd, IsIconic(hwnd) ? 9 : 5); // SW_RESTORE : SW_SHOW
+            if (!IsWindowVisible(hwnd) && !IsIconic(hwnd) && !IsZoomed(hwnd))
+            {
+                // open it far off screen first and let the page draw there, then move it into
+                // place: the first frames (when Windows still shows a plain window) are never seen
+                RECT rect;
+                if (GetWindowRect(hwnd, out rect))
+                {
+                    const uint NOSIZE = 0x0001, NOZORDER = 0x0004, NOACTIVATE = 0x0010;
+                    SetWindowPos(hwnd, IntPtr.Zero, -32000, -32000, 0, 0, NOSIZE | NOZORDER | NOACTIVATE);
+                    ShowWindow(hwnd, 4); // SW_SHOWNOACTIVATE
+                    System.Threading.Thread.Sleep(900);
+                    SetWindowPos(hwnd, IntPtr.Zero, rect.Left, rect.Top, 0, 0, NOSIZE | NOZORDER);
+                }
+                else
+                {
+                    ShowWindow(hwnd, 5);
+                }
+            }
+            else
+            {
+                ShowWindow(hwnd, IsIconic(hwnd) ? 9 : 5); // SW_RESTORE : SW_SHOW
+            }
             BringWindowToTop(hwnd);
             SetForegroundWindow(hwnd);
             shown++;

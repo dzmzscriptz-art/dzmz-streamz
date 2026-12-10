@@ -332,6 +332,7 @@ try {
                 $readyAge = if (Test-Path $ReadyFile) { ((Get-Date) - (Get-Item $ReadyFile).LastWriteTime).TotalMilliseconds } else { -1 }
                 $pageReady = $readyAge -ge 600 -or (Get-Date) -gt $firstSeen.AddSeconds(15)
                 if (-not $shown -and $pageReady -and ($branded -or (Get-Date) -gt $firstSeen.AddSeconds(4)) -and (Get-Date) -ge $nextShowAttempt) {
+                    if ($showAttempts -eq 0) { Show-Splash 'Opening DZMZ STREAMZ...' }
                     $showAttempts++
                     try { [void][DzmzWindow]::Show($ids, 'DZMZ STREAMZ') } catch { Log "Show failed: $_" }
                     # also ask Stremio itself (opening it again brings its window forward)
