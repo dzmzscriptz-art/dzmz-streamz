@@ -794,9 +794,19 @@ const Player = () => {
         return { intro, introSource, recap, creditsStart };
     }, [player.introOutro, dbSegments, skipMetaId, skipSeason, outro, video.state.duration]);
 
-    const autoSkip = !isEpg && (extras.skipIntro || bingeOn);
-    const skippedRef = React.useRef({ stream: null, done: new Set() });
+    const autoSkip = !isEpg && extras.skipIntro;
     const autoSeekAtRef = React.useRef(0);
+    // jump straight there (not through the keyboard-seek preview, which can drop a jump while the video settles)
+    const jumpTo = React.useCallback((time) => {
+        autoSeekAtRef.current = Date.now();
+        if (canSeek) {
+            commitSeek(time);
+        } else {
+            video.setTime(time);
+        }
+    }, [canSeek, commitSeek]);
+    // per stream: how many times each part was skipped and when (to retry if the jump did not land)
+    const skippedRef = React.useRef({ stream: null, tries: {} });
     const [skipNotice, setSkipNotice] = React.useState(null);
     const activeSkip = React.useMemo(() => {
         const time = video.state.time;
@@ -811,18 +821,22 @@ const Player = () => {
     }, [video.state.time, video.state.duration, skipPlan]);
     React.useEffect(() => {
         if (skippedRef.current.stream !== video.state.stream) {
-            skippedRef.current = { stream: video.state.stream, done: new Set() };
+            skippedRef.current = { stream: video.state.stream, tries: {} };
         }
-        if (!autoSkip || activeSkip === null || skippedRef.current.done.has(activeSkip.name)) {
+        if (!autoSkip || activeSkip === null || video.state.time === null) {
             return;
         }
 
-        skippedRef.current.done.add(activeSkip.name);
-        autoSeekAtRef.current = Date.now();
-        const from = video.state.time;
-        onSeekRequested(activeSkip.end);
-        setSkipNotice({ label: activeSkip.name === 'intro' ? 'Skipped the intro' : 'Skipped the recap', back: from, id: Date.now() });
-    }, [autoSkip, activeSkip, video.state.stream]);
+        const tries = skippedRef.current.tries[activeSkip.name] ?? { count: 0, at: 0, back: video.state.time, undone: false };
+        if (tries.undone) return;
+        // still inside the part: first try, or the last jump did not land after 2.5 s (max 4 tries)
+        if (tries.count >= 4 || (tries.count > 0 && Date.now() - tries.at < 2500)) return;
+        skippedRef.current.tries[activeSkip.name] = { ...tries, count: tries.count + 1, at: Date.now() };
+        jumpTo(activeSkip.end);
+        if (tries.count === 0) {
+            setSkipNotice({ name: activeSkip.name, label: activeSkip.name === 'intro' ? 'Skipped the intro' : 'Skipped the recap', back: tries.back, id: Date.now() });
+        }
+    }, [autoSkip, activeSkip, video.state.stream, video.state.time]);
     React.useEffect(() => {
         if (skipNotice === null) return;
         const timeout = setTimeout(() => setSkipNotice(null), 4000);
@@ -830,16 +844,15 @@ const Player = () => {
     }, [skipNotice]);
     const onSkipNow = React.useCallback(() => {
         if (activeSkip === null) return;
-        skippedRef.current.done.add(activeSkip.name);
-        autoSeekAtRef.current = Date.now();
-        onSeekRequested(activeSkip.end);
-    }, [activeSkip, onSeekRequested]);
+        jumpTo(activeSkip.end);
+    }, [activeSkip, jumpTo]);
     const onSkipUndo = React.useCallback(() => {
         if (skipNotice === null) return;
-        autoSeekAtRef.current = Date.now();
-        onSeekRequested(Math.max(0, skipNotice.back - 1000));
+        const tries = skippedRef.current.tries[skipNotice.name];
+        if (tries) tries.undone = true;
+        jumpTo(Math.max(0, skipNotice.back - 1000));
         setSkipNotice(null);
-    }, [skipNotice, onSeekRequested]);
+    }, [skipNotice, jumpTo]);
 
     // learn: when there is no intro data and you jump ahead early in an episode, later episodes of the season skip the same part
     const lastTimeRef = React.useRef({ time: null, at: 0 });
@@ -1453,7 +1466,7 @@ const Player = () => {
                         <button type={'button'} onClick={onSkipUndo}>Undo</button>
                     </div>
                     :
-                    !autoSkip && activeSkip !== null && !introOutroPopupOpen ?
+                    !autoSkip && activeSkip !== null && !(introOutroPopupOpen && !bingeOn) ?
                         <button type={'button'} className={styles['dzmz-skip-button']} onClick={onSkipNow}>
                             ⏭ {activeSkip.name === 'intro' ? 'Skip intro' : 'Skip recap'}
                         </button>
