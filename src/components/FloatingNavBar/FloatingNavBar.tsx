@@ -20,7 +20,7 @@ type Props = {
     simplified?: boolean;
 };
 
-const ROUTE_TAB_IDS = new Set(['board', 'discover', 'library', 'favorites', 'swipe', 'swipes', 'wheel', 'party', 'vault', 'stats', 'calendar']);
+const ROUTE_TAB_IDS = new Set(['board', 'discover', 'library', 'favorites', 'wheel', 'party', 'vault', 'stats', 'calendar']);
 const DETAIL_ROUTES = new Set(['metadetails']);
 
 const FloatingNavBar = memo(({ tabs, selected, query, simplified }: Props) => {

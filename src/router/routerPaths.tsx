@@ -30,18 +30,6 @@ export default [
         element: <routes.Favorites />,
     },
     {
-        id: 'swipe',
-        path: '/swipe',
-        view: 1,
-        element: <routes.Swipe />,
-    },
-    {
-        id: 'swipes',
-        path: '/swipes',
-        view: 1,
-        element: <routes.YourSwipes />,
-    },
-    {
         id: 'wheel',
         path: '/wheel',
         view: 1,

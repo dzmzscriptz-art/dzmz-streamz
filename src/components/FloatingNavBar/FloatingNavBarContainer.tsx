@@ -11,8 +11,6 @@ const TABS = [
     { id: 'discover', label: 'Discover', icon: 'discover', to: '/discover' },
     { id: 'library', label: 'Library', icon: 'library', to: '/library' },
     { id: 'favorites', label: 'Favorites', icon: 'star', to: '/favorites' },
-    { id: 'swipe', label: 'Swipe', icon: 'heart', to: '/swipe' },
-    { id: 'swipes', label: 'Your Swipes', icon: 'thumbs-up', to: '/swipes' },
     { id: 'wheel', label: 'Wheel', icon: 'rotate', iconOutline: 'rotate', to: '/wheel' },
     { id: 'party', label: 'Watch Party', icon: 'tv', to: '/party' },
     { id: 'vault', label: 'Vault', icon: 'lock', iconOutline: 'lock', to: '/vault' },
@@ -22,7 +20,7 @@ const TABS = [
 ];
 
 const VISIBLE_ROUTES = new Set([
-    'board', 'discover', 'library', 'favorites', 'swipe', 'swipes', 'wheel', 'party', 'vault', 'stats', 'calendar',
+    'board', 'discover', 'library', 'favorites', 'wheel', 'party', 'vault', 'stats', 'calendar',
     'continue_watching', 'search', 'addons', 'settings',
     'metadetails', 'downloads', 'profiles', 'manage_profiles',
 ]);

@@ -81,7 +81,6 @@ export const ACHIEVEMENTS: Achievement[] = [
     { id: 'streak-7', icon: '🔥', name: 'Week Warrior', description: 'Watch 7 days in a row', check: (_s, e) => e.streak >= 7 },
     { id: 'streak-30', icon: '🌋', name: 'Unstoppable', description: 'Watch 30 days in a row', check: (_s, e) => e.streak >= 30 },
     { id: 'collector', icon: '⭐', name: 'Collector', description: 'Save 25 favorites', check: (_s, e) => e.favorites >= 25 },
-    { id: 'swiper', icon: '👆', name: 'Swipe King', description: 'Swipe 100 cards', check: (s) => s.counters.swipes >= 100 },
     { id: 'spinner', icon: '🎡', name: 'Wheel Spinner', description: 'Spin the wheel 10 times', check: (s) => s.counters.spins >= 10 },
 ];
 

@@ -15,8 +15,6 @@ const { default: UserProfiles } = require('./UserProfiles');
 const { default: ManageProfiles } = require('./ManageProfiles');
 const { default: Downloads } = require('./Downloads');
 const { default: Favorites } = require('./Favorites');
-const { default: Swipe } = require('./Swipe');
-const { default: YourSwipes } = require('./YourSwipes');
 const { default: Wheel } = require('./Wheel');
 const { default: Stats } = require('./Stats');
 const { default: Party } = require('./Party');
@@ -38,8 +36,6 @@ module.exports = {
     ManageProfiles,
     Downloads,
     Favorites,
-    Swipe,
-    YourSwipes,
     Wheel,
     Stats,
     Party,

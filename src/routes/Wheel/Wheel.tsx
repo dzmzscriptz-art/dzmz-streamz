@@ -6,7 +6,6 @@ import { MainNavBars } from 'stremio/components';
 import { searchAll, type MetaPreview } from 'stremio/common/cinemeta';
 import { addToWheel, clearWheel, removeFromWheel, useWheel, type WheelItem } from 'stremio/common/wheel';
 import { useFavorites } from 'stremio/common/favorites';
-import { useSwipes } from 'stremio/common/swipes';
 import { countAction } from 'stremio/common/stats';
 import { playChime, playTick } from 'stremio/common/sfx';
 import styles from './Wheel.less';
@@ -28,7 +27,6 @@ const Wheel = () => {
     const navigate = useNavigate();
     const items = useWheel();
     const favorites = useFavorites();
-    const swipes = useSwipes();
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const rotationRef = useRef(0);
     const [spinning, setSpinning] = useState(false);
@@ -173,10 +171,10 @@ const Wheel = () => {
     const onWheel = useMemo(() => new Set(items.map(({ id }) => id)), [items]);
     const quickAdd = useMemo(() => {
         const seen = new Set<string>();
-        return [...favorites, ...swipes.liked]
+        return [...favorites]
             .filter((item) => !seen.has(item.id) && seen.add(item.id))
             .slice(0, 40);
-    }, [favorites, swipes.liked]);
+    }, [favorites]);
 
     const toggle = (item: WheelItem) => onWheel.has(item.id) ? removeFromWheel(item.id) : addToWheel(item);
 
@@ -228,7 +226,7 @@ const Wheel = () => {
                         </div>
                         {
                             items.length === 0 ?
-                                <div className={styles['note']}>Nothing yet. Search above, or add from your Favorites and Swipes below.</div>
+                                <div className={styles['note']}>Nothing yet. Search above, or add from your Favorites below.</div>
                                 :
                                 <div className={styles['chips']}>
                                     {items.map((item, index) => (
@@ -247,7 +245,7 @@ const Wheel = () => {
                     {
                         quickAdd.length > 0 ?
                             <div className={styles['section']}>
-                                <div className={styles['section-title']}>Quick add from Favorites & Your Swipes</div>
+                                <div className={styles['section-title']}>Quick add from your Favorites</div>
                                 <div className={styles['chips']}>
                                     {quickAdd.map((item) => (
                                         <button key={item.id} type={'button'} className={classNames(styles['pick'], { [styles['on']]: onWheel.has(item.id) })} onClick={() => toggle(item)}>

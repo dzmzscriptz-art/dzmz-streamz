@@ -21,8 +21,6 @@ const ALL_TABS = [
     { id: 'discover', label: 'Discover', icon: 'discover', href: '/discover' },
     { id: 'library', label: 'Library', icon: 'library', href: '/library' },
     { id: 'favorites', label: 'Favorites', icon: 'star', href: '/favorites' },
-    { id: 'swipe', label: 'Swipe', icon: 'heart', href: '/swipe' },
-    { id: 'swipes', label: 'Your Swipes', icon: 'thumbs-up', href: '/swipes' },
     { id: 'wheel', label: 'Wheel', icon: 'rotate', iconOutline: 'rotate', href: '/wheel' },
     { id: 'party', label: 'Watch Party', icon: 'tv', href: '/party' },
     { id: 'vault', label: 'Vault', icon: 'lock', iconOutline: 'lock', href: '/vault' },

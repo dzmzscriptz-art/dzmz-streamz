@@ -21,14 +21,6 @@ const routesRegexp = {
         regexp: /^\/favorites$/,
         urlParamsNames: []
     },
-    swipe: {
-        regexp: /^\/swipe$/,
-        urlParamsNames: []
-    },
-    swipes: {
-        regexp: /^\/swipes$/,
-        urlParamsNames: []
-    },
     wheel: {
         regexp: /^\/wheel$/,
         urlParamsNames: []

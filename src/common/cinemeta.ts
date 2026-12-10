@@ -1,4 +1,4 @@
-// Direct Cinemeta lookups used by the DZMZ STREAMZ extras (swipe deck, wheel, poster wall).
+// Direct Cinemeta lookups used by the DZMZ STREAMZ extras (wheel, poster wall, cast).
 
 export type MetaPreview = {
     id: string,
