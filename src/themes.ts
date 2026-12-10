@@ -114,9 +114,6 @@ type ExtraTheme = ThemeDefinition & { effects?: Effect[] };
 const withEffects = (theme: ThemeDefinition, effects: Effect[]): ExtraTheme => ({ ...theme, effects });
 
 const EXTRA_THEMES: ExtraTheme[] = [
-    // ---- the crazy ones ----
-    withEffects(preset('inferno', '🔥 INFERNO', { backgroundPrimary: '#0a0200', backgroundSecondary: '#3d0a00', foreground: '#fff4e6', accent: '#ff5a00', action: '#ffd000' }), ['neon', 'embers', 'tilt', 'pulse', 'scanlines']),
-
     // ---- neon / special effects ----
     withEffects(preset('synthwave', '⚡ Synthwave \'84', { backgroundPrimary: '#120424', backgroundSecondary: '#3d0c5c', foreground: '#fff4ff', accent: '#ff7edb', action: '#fede5d' }), ['neon', 'synthwave']),
     withEffects(preset('matrix', '⚡ The Matrix', { backgroundPrimary: '#000400', backgroundSecondary: '#002a0a', foreground: '#c8ffc8', accent: '#00ff41', action: '#00c832' }), ['neon', 'matrix', 'scanlines']),
