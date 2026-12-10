@@ -296,6 +296,10 @@ try {
         }
 
         Log "Opening in Stremio 5: $stremio5"
+        # the window starts dark instead of white, and is only shown once the page has drawn
+        $env:WEBVIEW2_DEFAULT_BACKGROUND_COLOR = 'FF0A0A14'
+        $ReadyFile = Join-Path $env:TEMP 'dzmz-streamz-ready.txt'
+        Remove-Item $ReadyFile -Force -ErrorAction SilentlyContinue
         Start-Process -FilePath $stremio5 -ArgumentList ($appArgs + '--start-hidden')
         $icon = Join-Path $LauncherDir 'DZMZ-STREAMZ.ico'
         $relaunch = "`"$env:WINDIR\System32\wscript.exe`" `"$(Join-Path $LauncherDir 'DZMZ STREAMZ.vbs')`""
@@ -321,7 +325,8 @@ try {
                 # Show the window once it's branded (or after 4 s regardless), and keep
                 # trying until it is really on screen - Stremio sometimes ignores the
                 # first request while it is still starting up.
-                if (-not $shown -and ($branded -or (Get-Date) -gt $firstSeen.AddSeconds(4)) -and (Get-Date) -ge $nextShowAttempt) {
+                $pageReady = (Test-Path $ReadyFile) -or (Get-Date) -gt $firstSeen.AddSeconds(15)
+                if (-not $shown -and $pageReady -and ($branded -or (Get-Date) -gt $firstSeen.AddSeconds(4)) -and (Get-Date) -ge $nextShowAttempt) {
                     $showAttempts++
                     try { [void][DzmzWindow]::Show($ids, 'DZMZ STREAMZ') } catch { Log "Show failed: $_" }
                     # also ask Stremio itself (opening it again brings its window forward)

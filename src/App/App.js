@@ -110,6 +110,14 @@ const App = () => {
         };
     }, [services]);
 
+    // tell the launcher the page is drawn, so the window appears without a white flash
+    React.useEffect(() => {
+        const ready = () => fetch(`${window.location.origin}/dzmz/ready`, { method: 'POST', headers: { 'x-dzmz': '1' } }).catch(() => undefined);
+        // a timer, not an animation frame: the window is still hidden, and hidden windows do not draw frames
+        const timer = setTimeout(ready, 250);
+        return () => clearTimeout(timer);
+    }, []);
+
     // it is an app, not a web page: no browser right-click menu (Save image, Copy link…),
     // except where it is useful - in text boxes and on selected text
     React.useEffect(() => {

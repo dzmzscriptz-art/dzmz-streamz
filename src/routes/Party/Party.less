@@ -197,6 +197,20 @@
                     overflow: visible;
                 }
 
+                .everyone {
+                    display: flex;
+                    align-items: center;
+                    gap: 0.5rem;
+                    font-size: 0.9rem;
+                    cursor: pointer;
+
+                    input {
+                        width: 1.1rem;
+                        height: 1.1rem;
+                        accent-color: var(--accent-background-color);
+                    }
+                }
+
                 .members {
                     display: flex;
                     flex-direction: column;
@@ -225,6 +239,24 @@
                             overflow: hidden;
                             text-overflow: ellipsis;
                             white-space: nowrap;
+                        }
+
+                        .control-toggle {
+                            margin-left: auto;
+                            padding: 0.3rem 0.65rem;
+                            border: 1px solid rgba(255, 255, 255, 0.2);
+                            border-radius: 1rem;
+                            font-size: 0.75rem;
+                            font-weight: 800;
+                            cursor: pointer;
+                            color: var(--foreground-color-primary);
+                            background: transparent;
+
+                            &.on {
+                                border-color: transparent;
+                                color: var(--accent-foreground-color);
+                                background: var(--accent-background-color);
+                            }
                         }
 
                         .tag {

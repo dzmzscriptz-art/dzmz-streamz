@@ -9,6 +9,8 @@ import {
     leaveParty,
     normalizeCode,
     nowWatchingHref,
+    setEveryoneControls,
+    setMemberControl,
     setPartyName,
     useParty,
     usePartyName,
@@ -109,14 +111,40 @@ const Party = () => {
 
                                 <div className={styles['section']}>
                                     <div className={styles['label']}>In the party ({party.members.length})</div>
+                                    {
+                                        party.role === 'host' ?
+                                            <label className={styles['everyone']}>
+                                                <input type={'checkbox'} checked={party.everyoneControls} onChange={(event) => setEveryoneControls(event.target.checked)} />
+                                                <span>Everyone can pause, play and skip</span>
+                                            </label>
+                                            :
+                                            null
+                                    }
                                     <div className={styles['members']}>
                                         {party.members.map((member) => (
                                             <div key={member.id} className={styles['member']}>
                                                 <span className={styles['avatar']}>{(member.name || '?').slice(0, 1).toUpperCase()}</span>
-                                                <span className={styles['member-name']}>{member.name}</span>
+                                                <span className={styles['member-name']}>{member.name}{member.id === party.myId ? ' (you)' : ''}</span>
                                                 {member.host ? <span className={styles['tag']}>host</span> : null}
+                                                {
+                                                    !member.host && party.role === 'host' && !party.everyoneControls ?
+                                                        <button
+                                                            type={'button'}
+                                                            className={classNames(styles['control-toggle'], { [styles['on']]: member.canControl })}
+                                                            title={member.canControl ? 'Can pause, play and skip for everyone - click to take it away' : 'Click to let them pause, play and skip for everyone'}
+                                                            onClick={() => setMemberControl(member.id, !member.canControl)}
+                                                        >
+                                                            {member.canControl ? '🎮 Control on' : '🎮 Give control'}
+                                                        </button>
+                                                        : !member.host && member.canControl ?
+                                                            <span className={styles['tag']}>🎮</span>
+                                                            : null
+                                                }
                                             </div>
                                         ))}
+                                    </div>
+                                    <div className={styles['muted']}>
+                                        Volume, subtitles and fullscreen are always your own - they never change anyone else's screen.
                                     </div>
                                 </div>
 

@@ -11,7 +11,7 @@ const ID_PREFIX = 'dzmz-streamz-party-';
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const MAX_MESSAGES = 150;
 
-export type PartyMember = { id: string, name: string, host: boolean };
+export type PartyMember = { id: string, name: string, host: boolean, canControl: boolean };
 export type PartyMessage = { id: string, name: string, text: string, at: number, system?: boolean };
 // which release is playing - never the link itself, so nobody's debrid account is shared
 export type PartyRelease = {
@@ -35,18 +35,22 @@ export type PartyState = {
     messages: PartyMessage[],
     nowWatching: NowWatching | null,
     unread: number,
+    // this PC's id in the party, and whether everyone may pause/skip (host's choice)
+    myId: string | null,
+    everyoneControls: boolean,
 };
 
 type Wire =
     | { t: 'hello', name: string }
-    | { t: 'members', members: PartyMember[] }
+    | { t: 'members', members: PartyMember[], everyone?: boolean }
+    | { t: 'denied' }
     | { t: 'chat', message: PartyMessage }
     | { t: 'react', reaction: Reaction }
     | { t: 'watch', now: NowWatching }
     | { t: 'play', playback: Playback, heartbeat?: boolean }
     | { t: 'sync-req', videoKey: string };
 
-const INITIAL: PartyState = { status: 'idle', role: null, code: null, error: null, members: [], messages: [], nowWatching: null, unread: 0 };
+const INITIAL: PartyState = { status: 'idle', role: null, code: null, error: null, members: [], messages: [], nowWatching: null, unread: 0, myId: null, everyoneControls: false };
 
 let state: PartyState = INITIAL;
 const listeners = new Set<() => void>();
@@ -116,10 +120,21 @@ const addMessage = (message: PartyMessage) => {
 };
 const systemMessage = (text: string) => addMessage({ id: uid(), name: '', text, at: Date.now(), system: true });
 
+// who may pause / play / skip for everyone: the host always, others when the host allows it
+let everyoneControls = false;
+const allowedControllers = new Set<string>();
+const guestCanControl = (id: string) => everyoneControls || allowedControllers.has(id);
+
 const memberList = (): PartyMember[] => [
-    { id: 'host', name: myName(), host: true },
-    ...Array.from(guests.entries()).map(([id, guest]) => ({ id, name: guest.name, host: false })),
+    { id: 'host', name: myName(), host: true, canControl: true },
+    ...Array.from(guests.entries()).map(([id, guest]) => ({ id, name: guest.name, host: false, canControl: guestCanControl(id) })),
 ];
+
+const shareMembers = () => {
+    const members = memberList();
+    setState({ members, everyoneControls });
+    broadcast({ t: 'members', members, everyone: everyoneControls });
+};
 
 const sendTo = (connection: any, message: Wire) => {
     try {
@@ -138,7 +153,10 @@ const broadcast = (message: Wire, except?: string) => {
 const apply = (message: Wire) => {
     switch (message.t) {
         case 'members':
-            setState({ members: message.members });
+            setState({ members: message.members, everyoneControls: message.everyone === true });
+            break;
+        case 'denied':
+            deniedListeners.forEach((listener) => listener());
             break;
         case 'chat':
             addMessage(message.message);
@@ -225,6 +243,8 @@ const reset = () => {
 };
 
 export const leaveParty = () => {
+    everyoneControls = false;
+    allowedControllers.clear();
     reset();
     setState(INITIAL);
 };
@@ -232,6 +252,8 @@ export const leaveParty = () => {
 export const createParty = async () => {
     if (state.status === 'connecting' || state.status === 'connected') return;
     reset();
+    everyoneControls = false;
+    allowedControllers.clear();
     const code = makeCode();
     setState({ ...INITIAL, status: 'connecting', role: 'host', code });
     try {
@@ -242,7 +264,7 @@ export const createParty = async () => {
         return;
     }
     peer.on('open', () => {
-        setState({ status: 'connected', members: memberList() });
+        setState({ status: 'connected', members: memberList(), myId: 'host', everyoneControls });
         systemMessage(`Party ${code} started. Share the code with your friends.`);
     });
     peer.on('connection', (connection: any) => {
@@ -252,9 +274,7 @@ export const createParty = async () => {
             if (!message || typeof message !== 'object') return;
             if (message.t === 'hello') {
                 guests.set(id, { connection, name: String(message.name || 'Guest').slice(0, 24) });
-                const members = memberList();
-                setState({ members });
-                broadcast({ t: 'members', members });
+                shareMembers();
                 if (state.nowWatching) sendTo(connection, { t: 'watch', now: state.nowWatching });
                 state.messages.slice(-30).filter((entry) => !entry.system).forEach((entry) => sendTo(connection, { t: 'chat', message: entry }));
                 const join: PartyMessage = { id: uid(), name: '', text: `${guests.get(id)!.name} joined`, at: Date.now(), system: true };
@@ -262,7 +282,12 @@ export const createParty = async () => {
                 broadcast({ t: 'chat', message: join }, id);
                 return;
             }
-            if (message.t === 'members') return;
+            if (message.t === 'members' || message.t === 'denied') return;
+            // pausing / skipping for everyone needs the host's permission
+            if (message.t === 'play' && !guestCanControl(id)) {
+                sendTo(connection, { t: 'denied' });
+                return;
+            }
             apply(message);
             broadcast(message, id);
         });
@@ -270,9 +295,8 @@ export const createParty = async () => {
             const guest = guests.get(id);
             if (!guest) return;
             guests.delete(id);
-            const members = memberList();
-            setState({ members });
-            broadcast({ t: 'members', members });
+            allowedControllers.delete(id);
+            shareMembers();
             const left: PartyMessage = { id: uid(), name: '', text: `${guest.name} left`, at: Date.now(), system: true };
             addMessage(left);
             broadcast({ t: 'chat', message: left });
@@ -310,7 +334,8 @@ export const joinParty = async (rawCode: string) => {
             setState({ status: 'error', error: 'The party did not answer. Check the code, or ask the host to keep DZMZ STREAMZ open.' });
         }
     }, 20000);
-    peer.on('open', () => {
+    peer.on('open', (myId: string) => {
+        setState({ myId });
         hostConnection = peer.connect(`${ID_PREFIX}${code}`, { reliable: true });
         hostConnection.on('open', () => {
             window.clearTimeout(timeout);
@@ -369,6 +394,37 @@ export const shareNowWatching = (now: Omit<NowWatching, 'by'>) => {
 export const sendPlayback = (playback: Omit<Playback, 'by'>, heartbeat = false) => {
     if (state.status !== 'connected') return;
     send({ t: 'play', playback: { ...playback, by: myName() }, heartbeat });
+};
+
+// ---------- playback permissions ----------
+
+const deniedListeners = new Set<() => void>();
+export const onPartyDenied = (listener: () => void) => {
+    deniedListeners.add(listener);
+    return () => {
+        deniedListeners.delete(listener);
+    };
+};
+
+export const canIControl = () => {
+    if (state.status !== 'connected') return true;
+    if (state.role === 'host') return true;
+    return state.everyoneControls || state.members.some((member) => member.id === state.myId && member.canControl);
+};
+
+// host only
+export const setEveryoneControls = (value: boolean) => {
+    if (state.role !== 'host') return;
+    everyoneControls = value;
+    shareMembers();
+    systemMessage(value ? 'Everyone can pause and skip now' : 'Only the host and chosen people can pause and skip');
+};
+
+export const setMemberControl = (id: string, value: boolean) => {
+    if (state.role !== 'host' || !guests.has(id)) return;
+    if (value) allowedControllers.add(id);
+    else allowedControllers.delete(id);
+    shareMembers();
 };
 
 export const requestSync = (videoKey: string) => {

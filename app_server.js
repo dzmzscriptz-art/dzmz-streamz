@@ -93,6 +93,15 @@ const handler = (req, res) => {
     if (req.method === 'POST' && (req.url || '').startsWith('/dzmz/shots/')) {
         return shotsPostHandler(req, res);
     }
+    if ((req.url || '').startsWith('/dzmz/ready') && req.method === 'POST') {
+        // the page has drawn: the launcher can now show the window (no white flash)
+        try {
+            require('fs').writeFileSync(require('path').join(require('os').tmpdir(), 'dzmz-streamz-ready.txt'), String(Date.now()));
+        } catch (_) {
+            // ignore
+        }
+        return send(res, 204, '');
+    }
     if ((req.url || '').startsWith('/dzmz/proxy?')) {
         return proxyHandler(req, res);
     }
