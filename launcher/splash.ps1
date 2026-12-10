@@ -279,14 +279,19 @@ function Enter-Cover($rectText) {
     $script:covering = $true
     Set-UpdateMode $false
     $anim.Stop()
-    # the small box disappears, then a plain dark screen (the colour the app starts with)
-    # fades in where the window will open - it looks like the window opening, not a box
+    # the small box fades into a full DZMZ STREAMZ splash screen where the window opens
+    # (like Discord/Spotify), so the moment the app needs to draw itself is never a black screen
     $form.Opacity = 0
-    $title.Visible = $false
-    $status.Visible = $false
-    $bar.Visible = $false
     $form.BackColor = [System.Drawing.Color]::FromArgb(255, 10, 10, 20)
     $form.SetBounds($p[0], $p[1], $p[2], $p[3])
+    $cx = [int]($p[2] / 2); $cy = [int]($p[3] / 2)
+    $title.Font = New-Object System.Drawing.Font('Segoe UI', 40, [System.Drawing.FontStyle]::Bold)
+    $title.SetBounds(0, $cy - 80, $p[2], 80)
+    $status.Text = 'Opening...'
+    $status.SetBounds(0, $cy + 6, $p[2], 28)
+    $bar.SetBounds($cx - 200, $cy + 44, 400, 6)
+    $script:target = 100
+    $anim.Start()
     $form.Update()
     $fadeIn.Start()
 }
@@ -294,7 +299,7 @@ function Enter-Cover($rectText) {
 $fadeIn = New-Object System.Windows.Forms.Timer
 $fadeIn.Interval = 15
 $fadeIn.Add_Tick({
-    $next = $form.Opacity + 0.08
+    $next = $form.Opacity + 0.11
     if ($next -ge 0.99) { $next = 0.99; $fadeIn.Stop() }
     $form.Opacity = $next
 })
