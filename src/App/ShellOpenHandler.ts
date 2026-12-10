@@ -97,6 +97,8 @@ const ShellOpenHandler = () => {
             // Stremio removes its splash screen now: the intro can start (IntroSplash)
             (window as any).__dzmzAppReady = true;
             window.dispatchEvent(new Event('dzmz-app-ready'));
+            // tells the launcher: its DZMZ box can close now (the intro starts at the same time)
+            fetch(`${window.location.origin}/dzmz/ready`, { method: 'POST', headers: { 'x-dzmz': '1' } }).catch(() => undefined);
         }
     }, [initialized, send]);
 

@@ -154,11 +154,20 @@ public static class DzmzWindow
 
     // Stremio's own splash screen is a picture control ("Static") on its window: hide it, so
     // its logo is never seen (our DZMZ box sits on the window instead). Returns how many.
+    // Only once the page's own drawing area (Chrome_WidgetWin, dark) exists: before that the
+    // window under Stremio's logo is still white. Returns -1 while it is not there yet.
     public static int HideSplash(int[] processIds, string title)
     {
         int hidden = 0;
         foreach (IntPtr main in MainWindows(processIds, title))
         {
+            bool pageThere = false;
+            EnumChildWindows(main, delegate (IntPtr child, IntPtr lParam)
+            {
+                if (IsWindowVisible(child) && ClassOf(child).StartsWith("Chrome_WidgetWin", StringComparison.OrdinalIgnoreCase)) pageThere = true;
+                return true;
+            }, IntPtr.Zero);
+            if (!pageThere) return -1;
             IntPtr parent = main;
             EnumChildWindows(main, delegate (IntPtr child, IntPtr lParam)
             {
@@ -182,8 +191,7 @@ public static class DzmzWindow
             IntPtr parent = main;
             EnumChildWindows(main, delegate (IntPtr child, IntPtr lParam)
             {
-                if (GetParent(child) != parent) return true;
-                string key = ClassOf(child) + (IsWindowVisible(child) ? "" : "(hidden)");
+                string key = (GetParent(child) == parent ? "" : "  ") + ClassOf(child) + (IsWindowVisible(child) ? "" : "(hidden)");
                 counts[key] = counts.ContainsKey(key) ? counts[key] + 1 : 1;
                 return true;
             }, IntPtr.Zero);

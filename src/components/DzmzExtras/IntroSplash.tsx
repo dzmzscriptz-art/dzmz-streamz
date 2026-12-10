@@ -24,7 +24,7 @@ const IntroSplash = () => {
         // Stremio it is ready; the intro waits for that, plus a moment for the splash to go
         const inShell = Boolean((globalThis as any)?.chrome?.webview);
         let splashGoneAt = inShell ? 0 : 1;
-        const onAppReady = () => { if (!splashGoneAt) splashGoneAt = Date.now() + 350; };
+        const onAppReady = () => { if (!splashGoneAt) splashGoneAt = Date.now() + 120; };
         if ((window as any).__dzmzAppReady) onAppReady();
         window.addEventListener('dzmz-app-ready', onAppReady);
         const splashGone = () => splashGoneAt > 0 && Date.now() >= splashGoneAt;

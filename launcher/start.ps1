@@ -473,8 +473,12 @@ try {
 
                 $readyAge = if (Test-Path $ReadyFile) { ((Get-Date) - (Get-Item $ReadyFile).LastWriteTime).TotalMilliseconds } else { -1 }
                 # Stremio's own splash logo: hidden as soon as it appears (the DZMZ box shows instead)
+                # (only once the page's dark drawing area is there - under the logo it is white before that)
                 if (-not $boxClosed) {
-                    try { [void][DzmzWindow]::HideSplash($ids, 'DZMZ STREAMZ') } catch { }
+                    try {
+                        $hid = [DzmzWindow]::HideSplash($ids, 'DZMZ STREAMZ')
+                        if ($hid -gt 0 -and -not $script:loggedHide) { $script:loggedHide = $true; Log "Stremio splash hidden after $([int]((Get-Date) - $firstSeen).TotalMilliseconds) ms" }
+                    } catch { }
                 }
 
                 if (-not $shown -and [DzmzWindow]::IsShown($ids, 'DZMZ STREAMZ')) {

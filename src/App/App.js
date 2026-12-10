@@ -113,7 +113,9 @@ const App = () => {
     // tell the launcher the page is drawn, so the window appears without a white flash
     React.useEffect(() => {
         const ready = () => fetch(`${window.location.origin}/dzmz/ready`, { method: 'POST', headers: { 'x-dzmz': '1' } }).catch(() => undefined);
-        // a timer, not an animation frame: the window is still hidden, and hidden windows do not draw frames
+        // inside Stremio: sent when the app tells Stremio it is ready (ShellOpenHandler), so the
+        // launcher's box closes exactly when the intro starts
+        if (globalThis?.chrome?.webview) return undefined;
         const timer = setTimeout(ready, 250);
         return () => clearTimeout(timer);
     }, []);
