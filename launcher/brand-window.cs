@@ -182,6 +182,27 @@ public static class DzmzWindow
         return hidden;
     }
 
+    // Invisible ("cloaked") or visible again. While cloaked the window is on screen as far as
+    // Stremio and the page know (so it loads and draws), Windows just doesn't show it.
+    // Returns how many windows it set.
+    public static int Cloak(int[] processIds, string title, bool hide)
+    {
+        int count = 0;
+        foreach (IntPtr hwnd in MainWindows(processIds, title))
+        {
+            int on = 1, value = hide ? 1 : 0;
+            DwmSetWindowAttribute(hwnd, 3, ref on, 4);     // DWMWA_TRANSITIONS_FORCEDISABLED: no fade animation
+            DwmSetWindowAttribute(hwnd, 13, ref value, 4); // DWMWA_CLOAK
+            if (!hide)
+            {
+                BringWindowToTop(hwnd);
+                SetForegroundWindow(hwnd);
+            }
+            count++;
+        }
+        return count;
+    }
+
     // what is on the window, for the log ("Static 1, Chrome_WidgetWin_0 1, ...")
     public static string ChildClasses(int[] processIds, string title)
     {
