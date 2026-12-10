@@ -477,7 +477,8 @@ try {
         $ShownFile = Join-Path $env:TEMP 'dzmz-streamz-shown.txt'
         Remove-Item $ReadyFile, $ShownFile -Force -ErrorAction SilentlyContinue
         Show-Splash 'Opening DZMZ STREAMZ...'
-        Start-Process -FilePath $stremio5 -ArgumentList $appArgs
+        $stremioProcess = Start-Process -FilePath $stremio5 -ArgumentList $appArgs -PassThru
+        try { [DzmzWindow]::StartWatch($stremioProcess.Id, 'DZMZ STREAMZ') } catch { Log "Window watcher failed: $_" }
         $icon = Join-Path $LauncherDir 'DZMZ-STREAMZ.ico'
         $relaunch = "`"$env:WINDIR\System32\wscript.exe`" `"$(Join-Path $LauncherDir 'DZMZ STREAMZ.vbs')`""
         $shown = $false
@@ -540,7 +541,11 @@ try {
                     $boxClosed = $true
                     if ($readyAge -ge 0) { Start-Sleep -Milliseconds 150 }
                     Set-Content -Path $ShownFile -Value (Get-Date -Format o) -ErrorAction SilentlyContinue
-                    try { Log "Window moved back: $([DzmzWindow]::MoveBack($ids, 'DZMZ STREAMZ'))" } catch { Log "Moving the window back failed: $_" }
+                    try {
+                        $back = [DzmzWindow]::MoveBack($ids, 'DZMZ STREAMZ')
+                        Log "Watcher: $([DzmzWindow]::WatchLog)"
+                        Log "Window moved back: $back"
+                    } catch { Log "Moving the window back failed: $_" }
                     Close-Splash
                     Log "Window shown ($([int]((Get-Date) - $firstSeen).TotalMilliseconds) ms after Stremio started; page ready: $($readyAge -ge 0))"
                 }
@@ -552,7 +557,8 @@ try {
                     Get-Process -Name 'stremio-shell-ng', 'stremio-runtime' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
                     Start-Sleep -Seconds 1
                     Remove-Item $ReadyFile -Force -ErrorAction SilentlyContinue
-                    Start-Process -FilePath $stremio5 -ArgumentList $appArgs
+                    $stremioProcess = Start-Process -FilePath $stremio5 -ArgumentList $appArgs -PassThru
+                    try { [DzmzWindow]::StartWatch($stremioProcess.Id, 'DZMZ STREAMZ') } catch { }
                     $firstSeen = $null
                     $seen = $false
                     $shown = $false

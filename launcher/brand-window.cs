@@ -208,36 +208,96 @@ public static class DzmzWindow
     static Dictionary<IntPtr, RECT> homes = new Dictionary<IntPtr, RECT>();
     const int Away = -32000;
 
+    // 1 = off screen now, 0 = could not, -2 = maximized (left alone)
+    static int MoveAwayOne(IntPtr hwnd)
+    {
+        lock (homes)
+        {
+            if (IsZoomed(hwnd)) return -2;
+            RECT r;
+            if (!GetWindowRect(hwnd, out r)) return 0;
+            if (r.Left <= Away + 100) return 1;
+            homes[hwnd] = r;   // where Stremio put it: it goes back exactly there
+            int on = 1;
+            DwmSetWindowAttribute(hwnd, 3, ref on, 4); // no Windows open animation (if allowed)
+            return SetWindowPos(hwnd, IntPtr.Zero, Away, Away, 0, 0, 0x0001 | 0x0004 | 0x0010) ? 1 : 0; // NOSIZE|NOZORDER|NOACTIVATE
+        }
+    }
+
     // returns how many windows are now off screen; -2 if the window is maximized (left alone)
     public static int MoveAway(int[] processIds, string title)
     {
         int away = 0;
         foreach (IntPtr hwnd in MainWindows(processIds, title))
         {
-            if (IsZoomed(hwnd)) return -2;
-            RECT r;
-            if (!GetWindowRect(hwnd, out r)) continue;
-            if (r.Left <= Away + 100)
-            {
-                away++;
-                continue;
-            }
-            homes[hwnd] = r;   // where Stremio put it: it goes back exactly there
-            if (SetWindowPos(hwnd, IntPtr.Zero, Away, Away, 0, 0, 0x0001 | 0x0004 | 0x0010)) away++; // NOSIZE|NOZORDER|NOACTIVATE
+            int result = MoveAwayOne(hwnd);
+            if (result == -2) return -2;
+            away += result;
         }
         return away;
     }
 
+    // A fast watcher (checks about every millisecond) started together with Stremio: it moves the
+    // window off screen the moment it exists, before Windows shows it. The launcher's own loop is
+    // too slow for that (it sometimes saw the window only after it was already on screen).
+    [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
+    [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint ms);
+    static volatile bool watching = false;
+    static System.Threading.Thread watcher = null;
+    public static string WatchLog = "window not seen";
+
+    public static void StartWatch(int processId, string title)
+    {
+        watching = true;
+        int[] ids = new int[] { processId };
+        DateTime started = DateTime.Now;
+        watcher = new System.Threading.Thread(delegate ()
+        {
+            timeBeginPeriod(1);
+            bool seen = false;
+            try
+            {
+                while (watching && (DateTime.Now - started).TotalSeconds < 30)
+                {
+                    foreach (IntPtr hwnd in MainWindows(ids, title))
+                    {
+                        bool visible = IsWindowVisible(hwnd);
+                        int result = MoveAwayOne(hwnd);
+                        if (!seen)
+                        {
+                            seen = true;
+                            WatchLog = "window caught " + (visible ? "ALREADY VISIBLE" : "before it was shown") + " after " + (int)(DateTime.Now - started).TotalMilliseconds + " ms, moved away: " + result;
+                        }
+                    }
+                    System.Threading.Thread.Sleep(1);
+                }
+            }
+            catch (Exception e) { WatchLog += " (watcher error: " + e.Message + ")"; }
+            finally { timeEndPeriod(1); }
+        });
+        watcher.IsBackground = true;
+        watcher.Start();
+    }
+
+    public static void StopWatch()
+    {
+        watching = false;
+        if (watcher != null) watcher.Join(500);
+    }
+
     public static int MoveBack(int[] processIds, string title)
     {
+        StopWatch();
         int back = 0;
         foreach (IntPtr hwnd in MainWindows(processIds, title))
         {
             RECT home;
-            if (homes.TryGetValue(hwnd, out home))
+            bool had;
+            lock (homes) { had = homes.TryGetValue(hwnd, out home); }
+            if (had)
             {
                 SetWindowPos(hwnd, IntPtr.Zero, home.Left, home.Top, 0, 0, 0x0001 | 0x0004); // NOSIZE|NOZORDER
-                homes.Remove(hwnd);
+                lock (homes) { homes.Remove(hwnd); }
                 back++;
             }
             BringWindowToTop(hwnd);
