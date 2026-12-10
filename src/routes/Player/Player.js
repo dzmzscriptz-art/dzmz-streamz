@@ -45,6 +45,7 @@ const { default: Indicator } = require('./Indicator/Indicator');
 const { IntroOutroPopup } = require('./IntroOutroPopup');
 const { default: BingeCountdown } = require('./BingeCountdown');
 const { PlayerPartyOverlay, usePartyPlayerSync } = require('stremio/components/WatchParty');
+const { releaseFromStream } = require('stremio/common/watchParty');
 const { useExtras } = require('stremio/common/extras');
 const { recordWatch, recordFinished } = require('stremio/common/stats');
 const { DISMISS_INTRO_TIME, MINIMUM_OUTRO_DURATION } = require('stremio/common/CONSTANTS');
@@ -706,8 +707,9 @@ const Player = () => {
             videoId: typeof videoId === 'string' ? videoId : null,
             title: typeof player.title === 'string' && player.title.length > 0 ? player.title : metaItemContent.name,
             poster: metaItemContent.poster ?? null,
+            release: releaseFromStream(player.selected?.stream ?? null),
         };
-    }, [metaItemContent, isEpg, videoId, player.title]);
+    }, [metaItemContent, isEpg, videoId, player.title, player.selected]);
     usePartyPlayerSync(video, partyWatching);
     const statsTitle = React.useMemo(() => {
         if (metaItemContent === null || isEpg) {

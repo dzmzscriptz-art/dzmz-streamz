@@ -136,7 +136,15 @@ const Party = () => {
                                                 <div className={styles['now-info']}>
                                                     <div className={styles['now-title']}>{party.nowWatching.title}</div>
                                                     <div className={styles['muted']}>started by {party.nowWatching.by}</div>
-                                                    <div className={styles['now-action']}>Open and pick a stream ▸</div>
+                                                    {
+                                                        party.nowWatching.release ?
+                                                            <div className={styles['release']}>
+                                                                {(party.nowWatching.release.filename || party.nowWatching.release.label.split('\n').slice(-1)[0] || '').slice(0, 120)}
+                                                            </div>
+                                                            :
+                                                            null
+                                                    }
+                                                    <div className={styles['now-action']}>Join - plays the same stream ▸</div>
                                                 </div>
                                             </a>
                                             :

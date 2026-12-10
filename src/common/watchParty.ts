@@ -13,7 +13,16 @@ const MAX_MESSAGES = 150;
 
 export type PartyMember = { id: string, name: string, host: boolean };
 export type PartyMessage = { id: string, name: string, text: string, at: number, system?: boolean };
-export type NowWatching = { type: string, id: string, videoId: string | null, title: string, poster: string | null, by: string };
+// which release is playing - never the link itself, so nobody's debrid account is shared
+export type PartyRelease = {
+    label: string,
+    filename: string | null,
+    videoSize: number | null,
+    infoHash: string | null,
+    fileIdx: number | null,
+    bingeGroup: string | null,
+};
+export type NowWatching = { type: string, id: string, videoId: string | null, title: string, poster: string | null, release: PartyRelease | null, by: string };
 export type Playback = { videoKey: string, paused: boolean, time: number, by: string };
 export type Reaction = { id: string, emoji: string, name: string };
 
@@ -343,10 +352,15 @@ export const sendReaction = (emoji: string) => {
     send({ t: 'react', reaction });
 };
 
+const releaseKey = (release: PartyRelease | null) => (release ? `${release.infoHash}|${release.fileIdx}|${release.filename}|${release.videoSize}|${release.label}` : '');
+
 export const shareNowWatching = (now: Omit<NowWatching, 'by'>) => {
     if (state.status !== 'connected') return;
     const current = state.nowWatching;
-    if (current && current.id === now.id && current.videoId === now.videoId) return;
+    if (current && current.id === now.id && current.videoId === now.videoId) {
+        // same title: only whoever started it can switch the release (others joining keep theirs to themselves)
+        if (current.by !== myName() || releaseKey(current.release) === releaseKey(now.release)) return;
+    }
     const full: NowWatching = { ...now, by: myName() };
     setState({ nowWatching: full });
     send({ t: 'watch', now: full });
@@ -365,4 +379,49 @@ export const requestSync = (videoKey: string) => {
 export const REACTIONS = ['😂', '😱', '🔥', '❤️', '👏', '😭', '💀', '🍿'];
 
 export const nowWatchingHref = (now: NowWatching) =>
-    `#/metadetails/${encodeURIComponent(now.type)}/${encodeURIComponent(now.id)}${now.videoId ? `/${encodeURIComponent(now.videoId)}` : ''}`;
+    `#/metadetails/${encodeURIComponent(now.type)}/${encodeURIComponent(now.id)}/${encodeURIComponent(now.videoId ?? now.id)}?party=join`;
+
+// ---------- matching the same release in someone else's add-ons ----------
+
+const RESOLUTIONS = ['2160p', '4k', '1440p', '1080p', '720p', '576p', '480p'];
+const words = (text: string) => new Set(text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter((word) => word.length > 1));
+const resolutionOf = (text: string) => {
+    const lower = text.toLowerCase();
+    const found = RESOLUTIONS.find((resolution) => lower.includes(resolution));
+    return found === '4k' ? '2160p' : found ?? null;
+};
+const cleanFilename = (name: string | null | undefined) => (typeof name === 'string' ? name.toLowerCase().replace(/\.[a-z0-9]{2,4}$/, '').replace(/[^a-z0-9]+/g, '') : '');
+
+export const releaseFromStream = (stream: any): PartyRelease | null => {
+    if (!stream || typeof stream !== 'object') return null;
+    const hints = stream.behaviorHints ?? {};
+    return {
+        label: [stream.name, stream.title, stream.description].filter((part) => typeof part === 'string' && part.length > 0).join('\n').slice(0, 600),
+        filename: typeof hints.filename === 'string' ? hints.filename : null,
+        videoSize: typeof hints.videoSize === 'number' ? hints.videoSize : null,
+        infoHash: typeof stream.infoHash === 'string' ? stream.infoHash.toLowerCase() : null,
+        fileIdx: typeof stream.fileIdx === 'number' ? stream.fileIdx : null,
+        bingeGroup: typeof hints.bingeGroup === 'string' ? hints.bingeGroup : null,
+    };
+};
+
+// 100 = certainly the same file, 80+ = same release, lower = only similar
+export const releaseScore = (wanted: PartyRelease, candidate: PartyRelease): number => {
+    if (wanted.infoHash && candidate.infoHash && wanted.infoHash === candidate.infoHash &&
+        (wanted.fileIdx === null || candidate.fileIdx === null || wanted.fileIdx === candidate.fileIdx)) return 100;
+    if (wanted.videoSize && candidate.videoSize && wanted.videoSize === candidate.videoSize) return 95;
+    const wantedFile = cleanFilename(wanted.filename);
+    if (wantedFile && wantedFile === cleanFilename(candidate.filename)) return 90;
+    if (wantedFile && candidate.label.toLowerCase().replace(/[^a-z0-9]+/g, '').includes(wantedFile)) return 85;
+    // similar text: shared words in the release names, plus the same resolution
+    const a = words(`${wanted.filename ?? ''} ${wanted.label}`);
+    const b = words(`${candidate.filename ?? ''} ${candidate.label}`);
+    let shared = 0;
+    a.forEach((word) => {
+        if (b.has(word)) shared += 1;
+    });
+    const overlap = a.size + b.size === 0 ? 0 : (2 * shared) / (a.size + b.size);
+    const sameResolution = resolutionOf(`${wanted.filename ?? ''} ${wanted.label}`) !== null &&
+        resolutionOf(`${wanted.filename ?? ''} ${wanted.label}`) === resolutionOf(`${candidate.filename ?? ''} ${candidate.label}`);
+    return Math.round(overlap * 60) + (sameResolution ? 15 : 0);
+};

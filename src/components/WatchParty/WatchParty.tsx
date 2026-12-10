@@ -12,6 +12,9 @@ import {
     sendReaction,
     shareNowWatching,
     useParty,
+    releaseFromStream,
+    releaseScore,
+    type PartyRelease,
     type Reaction,
 } from 'stremio/common/watchParty';
 import styles from './WatchParty.less';
@@ -110,7 +113,7 @@ type VideoLike = {
     setTime: (time: number) => void,
 };
 
-type Watching = { type: string, id: string, videoId: string | null, title: string, poster: string | null } | null;
+type Watching = { type: string, id: string, videoId: string | null, title: string, poster: string | null, release: PartyRelease | null } | null;
 
 const SUPPRESS_MS = 1500;
 const JUMP_MS = 4000;
@@ -130,9 +133,10 @@ export const usePartyPlayerSync = (video: VideoLike, watching: Watching) => {
     const askedFor = useRef('');
 
     // tell the party what is on
+    const releaseLabel = watching?.release ? `${watching.release.infoHash}|${watching.release.filename}|${watching.release.label}` : '';
     useEffect(() => {
         if (connected && watching) shareNowWatching(watching);
-    }, [connected, videoKey, watching?.title]);
+    }, [connected, videoKey, watching?.title, releaseLabel]);
 
     // follow the others
     useEffect(() => {
@@ -231,5 +235,75 @@ export const PlayerPartyOverlay = ({ className, controlsHidden }: { className?: 
                 </div>
             </div>
         </>
+    );
+};
+
+// ---------- on the streams list: play the same release as the party ----------
+
+type StreamGroupLike = { name: string, streams: any[] };
+
+const EXACT = 80;
+const CLOSE_ENOUGH = 35;
+
+export const PartyStreamPick = ({ groups, loadingCount, type, id, videoId }: { groups: StreamGroupLike[], loadingCount: number, type: string, id: string, videoId: string | null }) => {
+    const party = useParty();
+    const now = party.nowWatching;
+    const sameTitle = party.status === 'connected' && now !== null && now.type === type && now.id === id &&
+        (now.videoId ?? now.id) === (videoId ?? id);
+    const autoJoin = typeof window !== 'undefined' && /[?&]party=join\b/.test(window.location.hash);
+    const started = useRef(false);
+
+    const best = React.useMemo(() => {
+        if (!sameTitle || !now?.release) return null;
+        let top: { stream: any, addon: string, score: number } | null = null;
+        groups.forEach((group) => group.streams.forEach((stream) => {
+            const candidate = releaseFromStream(stream);
+            if (!candidate || typeof stream?.deepLinks?.player !== 'string') return;
+            const score = releaseScore(now.release!, candidate);
+            if (top === null || score > top.score) top = { stream, addon: group.name, score };
+        }));
+        return top as { stream: any, addon: string, score: number } | null;
+    }, [sameTitle, now, groups]);
+
+    const play = React.useCallback(() => {
+        if (!best) return;
+        started.current = true;
+        window.location.assign(best.stream.deepLinks.player);
+    }, [best]);
+
+    // came from the party's "Now watching" card: start as soon as the same release shows up
+    useEffect(() => {
+        if (!autoJoin || started.current || !best) return;
+        if (best.score >= EXACT || (loadingCount === 0 && best.score >= CLOSE_ENOUGH)) play();
+    }, [autoJoin, best, loadingCount, play]);
+
+    if (!sameTitle || !now) return null;
+    const exact = best !== null && best.score >= EXACT;
+    const close = best !== null && best.score >= CLOSE_ENOUGH;
+    const firstLine = (now.release?.filename || now.release?.label.split('\n').slice(-1)[0] || '').slice(0, 140);
+    return (
+        <div className={styles['stream-pick']}>
+            <div className={styles['stream-pick-text']}>
+                <div className={styles['stream-pick-title']}><span className={styles['live-dot']} /> Watch party: {now.by} is playing</div>
+                {firstLine ? <div className={styles['stream-pick-release']}>{firstLine}</div> : null}
+                <div className={styles['stream-pick-status']}>
+                    {
+                        !now.release ? 'Pick any stream - the party will sync to it.'
+                            : exact ? `Same release found in ${best!.addon}${autoJoin ? ' - starting…' : ''}`
+                                : loadingCount > 0 ? 'Looking for the same release in your add-ons…'
+                                    : close ? `Closest match in ${best!.addon} (not the exact same file - may be a few seconds off)`
+                                        : 'Your add-ons don\'t have this release. Pick the closest quality below.'
+                    }
+                </div>
+            </div>
+            {
+                close ?
+                    <button type={'button'} className={styles['stream-pick-button']} onClick={play}>
+                        {exact ? 'Play same stream' : 'Play closest match'}
+                    </button>
+                    :
+                    null
+            }
+        </div>
     );
 };

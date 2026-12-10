@@ -16,6 +16,8 @@ import Panel from '../Panel';
 import useEpisodeNavigation from '../useEpisodeNavigation';
 import Placeholder from '../Placeholder';
 import Message from 'stremio/components/Message';
+import { useParams } from 'react-router';
+import { PartyStreamPick } from 'stremio/components/WatchParty';
 import EpisodePicker from '../EpisodePicker';
 import OfflineNotice from './OfflineNotice';
 import Stream from './Stream';
@@ -85,6 +87,7 @@ const Streams = ({ streams, video, type, canMarkWatched, title, onBack, onEpisod
     const goBack = useGoBack();
     const { openVideos } = useEpisodeNavigation();
     const { groups, loadingCount, total } = useStreamsByAddon(streams);
+    const routeParams = useParams();
     const [selectedAddon, setSelectedAddon] = useState(ALL_ADDONS_KEY);
     const effectiveSelectedAddon = groups.some(({ addon }) => addon.transportUrl === selectedAddon) ? selectedAddon : ALL_ADDONS_KEY;
 
@@ -216,6 +219,18 @@ const Streams = ({ streams, video, type, canMarkWatched, title, onBack, onEpisod
                             <Placeholder variant={'streams'} />
                             :
                             <div ref={groupsRef} className={styles['groups']}>
+                                {
+                                    typeof routeParams.id === 'string' ?
+                                        <PartyStreamPick
+                                            groups={groups}
+                                            loadingCount={loadingCount}
+                                            type={routeParams.type ?? type}
+                                            id={routeParams.id}
+                                            videoId={routeParams.videoId ?? video?.id ?? null}
+                                        />
+                                        :
+                                        null
+                                }
                                 <ReadyStreams
                                     groups={visibleGroups}
                                     showAddonName={effectiveSelectedAddon === ALL_ADDONS_KEY}

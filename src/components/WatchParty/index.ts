@@ -1,1 +1,1 @@
-export { ReactionRain, ReactionBar, PartyChat, PlayerPartyOverlay, usePartyPlayerSync } from './WatchParty';
+export { ReactionRain, ReactionBar, PartyChat, PlayerPartyOverlay, PartyStreamPick, usePartyPlayerSync } from './WatchParty';
