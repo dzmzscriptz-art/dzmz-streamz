@@ -17,6 +17,7 @@ $LogFile = Join-Path $LauncherDir 'launcher.log'
 $BuildStamp = Join-Path $LauncherDir '.build-stamp'
 $UpdateSource = Join-Path $LauncherDir 'update-source.txt'
 $GithubStamp = Join-Path $LauncherDir '.github-version'
+$BuildLog = Join-Path $LauncherDir 'build.log'
 
 $env:PATH = "$env:APPDATA\npm;$env:ProgramFiles\nodejs;$env:PATH"
 # PowerShell 5's download/unzip progress bars make them many times slower
@@ -65,6 +66,22 @@ function Show-Splash($text) {
 function Close-Splash {
     try { Set-Content -Path $SplashFile -Value 'CLOSE' -Encoding ASCII } catch { }
     $script:SplashOn = $false
+}
+
+# a problem: the status box turns into an error box with "Copy log" (no console windows)
+function Show-Error($message) {
+    Log "ERROR shown: $message"
+    $script:ErrorShown = $true
+    $text = "ERROR`n$message`n$LogFile`n$BuildLog"
+    try {
+        Set-Content -Path $SplashFile -Value $text -Encoding UTF8
+        if (-not (Test-Splash)) {
+            Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', "`"$(Join-Path $LauncherDir 'splash.ps1')`"", '-StatusFile', "`"$SplashFile`"")
+        }
+    } catch {
+        $shell = New-Object -ComObject WScript.Shell
+        [void]$shell.Popup($message, 0, 'DZMZ STREAMZ', 48)
+    }
 }
 
 function Popup($message, $icon = 48) {
@@ -180,7 +197,7 @@ try {
     Log '--- launch ---'
 
     if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-        Popup "Node.js is not installed.`n`nRun 'Install DZMZ STREAMZ.bat' in your MOVIES folder first."
+        Show-Error "Node.js is not installed. Run 'Install DZMZ STREAMZ.bat' in your MOVIES folder first."
         exit 1
     }
 
@@ -211,16 +228,26 @@ try {
         # restart Stremio after an update so it picks up the new settings
         Get-Process -Name 'stremio-shell-ng', 'stremio-runtime' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
         Log 'Building app'
-        # the build window shows its own progress
-        Close-Splash
-        $steps = 'call pnpm install'
-        $steps += ' && echo. && echo Building the app - this takes a few minutes the first time... && call pnpm build'
-        $command = "title Updating DZMZ STREAMZ && color 0D && cd /d `"$ProjectDir`" && echo. && echo   DZMZ STREAMZ is updating. This window closes by itself. && echo. && $steps"
+        # runs hidden; its output goes to build.log, the status box shows what is happening
         $env:NODE_OPTIONS = '--max-old-space-size=4096'
-        $build = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $command -Wait -PassThru
-        if ($build.ExitCode -ne 0 -or -not (Test-Path (Join-Path $ProjectDir 'build\index.html'))) {
-            Log "Build failed with exit code $($build.ExitCode)"
-            Popup "The update failed to build.`n`nRun 'Install DZMZ STREAMZ.bat' to see the error and send it to Claude."
+        Set-Content -Path $BuildLog -Value "--- update $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') ---" -Encoding UTF8
+        $buildSteps = @(
+            @{ Text = 'Installing the update...'; Cmd = 'pnpm install' },
+            @{ Text = 'Building the update...'; Cmd = 'pnpm build' }
+        )
+        foreach ($step in $buildSteps) {
+            Show-Splash $step.Text
+            $command = "cd /d `"$ProjectDir`" && call $($step.Cmd) >> `"$BuildLog`" 2>&1"
+            $build = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $command -WindowStyle Hidden -Wait -PassThru
+            if ($build.ExitCode -ne 0) {
+                Log "$($step.Cmd) failed with exit code $($build.ExitCode)"
+                Show-Error "The update failed ($($step.Cmd)). Press Copy log and send it to Claude."
+                exit 1
+            }
+        }
+        if (-not (Test-Path (Join-Path $ProjectDir 'build\index.html'))) {
+            Log 'Build finished without build\index.html'
+            Show-Error 'The update failed to build. Press Copy log and send it to Claude.'
             exit 1
         }
         Set-Content -Path $BuildStamp -Value (Get-Date -Format o)
@@ -235,7 +262,7 @@ try {
         $deadline = (Get-Date).AddSeconds(20)
         while (-not (Test-Port $AppPort) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
         if (-not (Test-Port $AppPort)) {
-            Popup 'The DZMZ STREAMZ server did not start. Try again, or run Install DZMZ STREAMZ.bat.'
+            Show-Error 'The DZMZ STREAMZ server did not start. Try again, or press Copy log and send it to Claude.'
             exit 1
         }
     }
@@ -426,8 +453,8 @@ try {
     }
 } catch {
     Log "ERROR: $_"
-    Popup "Something went wrong starting DZMZ STREAMZ:`n`n$_"
+    Show-Error "Something went wrong starting DZMZ STREAMZ: $_"
     exit 1
 } finally {
-    if ($script:SplashOn -or (Test-Splash)) { Close-Splash }
+    if (-not $script:ErrorShown -and ($script:SplashOn -or (Test-Splash))) { Close-Splash }
 }
