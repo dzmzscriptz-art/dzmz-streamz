@@ -116,15 +116,33 @@ public static class DzmzWindow
     }
 
     // Puts the main window on screen and in front.
-    // written just before the window fades in, so the page starts its intro right then
-    public static string ShownFile = null;
+    [StructLayout(LayoutKind.Sequential)] struct MONITORINFO { public int cbSize; public RECT rcMonitor; public RECT rcWork; public uint dwFlags; }
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
 
-    static void SignalShown()
+    // Where the window will appear, as "x,y,width,height" (the loading screen covers exactly
+    // that spot while the window opens underneath it). Null if there is no window yet.
+    public static string CoverRect(int[] processIds, string title)
     {
-        if (string.IsNullOrEmpty(ShownFile)) return;
-        try { System.IO.File.WriteAllText(ShownFile, DateTime.Now.ToString("o")); } catch { }
+        foreach (IntPtr hwnd in MainWindows(processIds, title))
+        {
+            RECT r;
+            if (IsZoomed(hwnd))
+            {
+                MONITORINFO info = new MONITORINFO();
+                info.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+                if (!GetMonitorInfo(MonitorFromWindow(hwnd, 2), ref info)) continue; // MONITOR_DEFAULTTONEAREST
+                r = info.rcWork;
+            }
+            else if (!GetWindowRect(hwnd, out r)) continue;
+            if (r.Right - r.Left < 100 || r.Bottom - r.Top < 100) continue;
+            return r.Left + "," + r.Top + "," + (r.Right - r.Left) + "," + (r.Bottom - r.Top);
+        }
+        return null;
     }
 
+    // Shows the window normally. The launcher covers its spot with the loading screen first,
+    // so its first frames (before the page has drawn) are never seen.
     public static int Show(int[] processIds, string title)
     {
         int shown = 0;
@@ -132,39 +150,9 @@ public static class DzmzWindow
         {
             if (!IsWindowVisible(hwnd) && !IsIconic(hwnd))
             {
-                // show it fully see-through, let the page draw, then fade it in.
-                // (a hidden/cloaked window is not drawn by the web view at all, so revealing
-                // one showed an empty box for a moment; a see-through window does get drawn)
-                int on = 1, off = 0;
+                int on = 1;
                 DwmSetWindowAttribute(hwnd, 3, ref on, 4);   // DWMWA_TRANSITIONS_FORCEDISABLED: no Windows animation
-                int exStyle = GetWindowLong(hwnd, -20);      // GWL_EXSTYLE
-                SetWindowLong(hwnd, -20, exStyle | 0x80000); // WS_EX_LAYERED
-                if (SetLayeredWindowAttributes(hwnd, 0, 0, 2)) // LWA_ALPHA, fully see-through
-                {
-                    ShowWindow(hwnd, IsZoomed(hwnd) ? 3 : 5);
-                    System.Threading.Thread.Sleep(750);
-                    // the intro starts now (the page checks every 40 ms), so the window fades in
-                    // on the first frames of the logo animation instead of a plain dark screen
-                    SignalShown();
-                    System.Threading.Thread.Sleep(150);
-                    for (int a = 32; a < 255; a += 32)
-                    {
-                        SetLayeredWindowAttributes(hwnd, 0, (byte)a, 2);
-                        System.Threading.Thread.Sleep(16);
-                    }
-                    SetLayeredWindowAttributes(hwnd, 0, 255, 2);
-                }
-                else
-                {
-                    // older way if see-through is refused
-                    SetWindowLong(hwnd, -20, exStyle);
-                    DwmSetWindowAttribute(hwnd, 13, ref on, 4);  // DWMWA_CLOAK
-                    ShowWindow(hwnd, IsZoomed(hwnd) ? 3 : 5);
-                    System.Threading.Thread.Sleep(700);
-                    SignalShown();
-                    System.Threading.Thread.Sleep(100);
-                    DwmSetWindowAttribute(hwnd, 13, ref off, 4); // reveal
-                }
+                ShowWindow(hwnd, IsZoomed(hwnd) ? 3 : 5);
             }
             else
             {

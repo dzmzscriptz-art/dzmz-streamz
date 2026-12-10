@@ -84,6 +84,12 @@ function Show-Error($message) {
     }
 }
 
+# the loading screen fades away (the app is already drawn underneath it)
+function Reveal-Splash {
+    try { Set-Content -Path $SplashFile -Value 'REVEAL' -Encoding ASCII } catch { }
+    $script:SplashOn = $false
+}
+
 function Popup($message, $icon = 48) {
     Close-Splash
     $shell = New-Object -ComObject WScript.Shell
@@ -379,9 +385,23 @@ try {
                 $readyAge = if (Test-Path $ReadyFile) { ((Get-Date) - (Get-Item $ReadyFile).LastWriteTime).TotalMilliseconds } else { -1 }
                 $pageReady = $readyAge -ge 600 -or (Get-Date) -gt $firstSeen.AddSeconds(15)
                 if (-not $shown -and $pageReady -and ($branded -or (Get-Date) -gt $firstSeen.AddSeconds(4)) -and (Get-Date) -ge $nextShowAttempt) {
-                    if ($showAttempts -eq 0) { Show-Splash 'Opening DZMZ STREAMZ...' }
+                    if ($showAttempts -eq 0) {
+                        Show-Splash 'Opening DZMZ STREAMZ...'
+                        # the loading screen grows over the exact spot where the window will
+                        # appear, so the window opens underneath it, out of sight
+                        $covered = $false
+                        try {
+                            $rect = [DzmzWindow]::CoverRect($ids, 'DZMZ STREAMZ')
+                            if ($rect -and (Test-Splash)) {
+                                Set-Content -Path $SplashFile -Value "COVER`n$rect" -Encoding ASCII
+                                $covered = $true
+                                Start-Sleep -Milliseconds 450
+                            }
+                        } catch { Log "Cover failed: $_" }
+                        Log "Loading screen covers the window: $covered"
+                    }
                     $showAttempts++
-                    try { [DzmzWindow]::ShownFile = $ShownFile; [void][DzmzWindow]::Show($ids, 'DZMZ STREAMZ') } catch { Log "Show failed: $_" }
+                    try { [void][DzmzWindow]::Show($ids, 'DZMZ STREAMZ') } catch { Log "Show failed: $_" }
                     # only if our own way did not work: ask Stremio itself (starting it a second time
                     # brings its window forward, but that briefly opens a second window - a flash)
                     if ($showAttempts -ge 4 -and $showAttempts % 3 -eq 1) {
@@ -390,16 +410,19 @@ try {
                     Start-Sleep -Milliseconds 400
                     if ([DzmzWindow]::IsShown($ids, 'DZMZ STREAMZ')) {
                         $shown = $true
-                        # tells the page the window is really on screen: the intro and its whoosh start now
+                        # let it draw under the loading screen, then start the intro and fade the
+                        # loading screen away - the intro is already playing when it is seen
+                        if ($covered) { Start-Sleep -Milliseconds 900 }
                         Set-Content -Path $ShownFile -Value (Get-Date -Format o) -ErrorAction SilentlyContinue
-                        Close-Splash
+                        Start-Sleep -Milliseconds 120
+                        Reveal-Splash
                         Log "Window shown (attempt $showAttempts)"
                     } else {
                         $nextShowAttempt = (Get-Date).AddMilliseconds(700)
                         if ($showAttempts -ge 25) {
                             $shown = $true
                             Set-Content -Path $ShownFile -Value (Get-Date -Format o) -ErrorAction SilentlyContinue
-                            Close-Splash
+                            Reveal-Splash
                             Log 'Window did not report as visible after 25 attempts'
                         }
                     }

@@ -41,6 +41,7 @@ if (Test-Path $iconPath) {
 # thin neon frame
 $form.Add_Paint({
     param($sender, $e)
+    if ($script:covering) { return }
     $pen = New-Object System.Drawing.Pen($accent, 2)
     $e.Graphics.DrawRectangle($pen, 1, 1, $sender.Width - 3, $sender.Height - 3)
     $pen.Dispose()
@@ -268,15 +269,53 @@ $form.Add_MouseMove({
     if ($script:drag) { $form.Location = New-Object System.Drawing.Point(($form.Left + $e.X - $script:drag.X), ($form.Top + $e.Y - $script:drag.Y)) }
 })
 
+# --- hand-off to the app ---
+# COVER: grow into a full loading screen over the spot where the app window opens
+# (99% opaque, so the window underneath still draws itself), then REVEAL: fade away.
+$script:covering = $false
+function Enter-Cover($rectText) {
+    $p = @($rectText -split ',' | ForEach-Object { [int]$_ })
+    if ($p.Count -ne 4) { return }
+    $script:covering = $true
+    Set-UpdateMode $false
+    $script:target = 100
+    $form.BackColor = [System.Drawing.Color]::FromArgb(255, 10, 10, 20)
+    $form.SetBounds($p[0], $p[1], $p[2], $p[3])
+    $cx = [int]($p[2] / 2); $cy = [int]($p[3] / 2)
+    $title.SetBounds($cx - 220, $cy - 60, 440, 42)
+    $status.SetBounds($cx - 210, $cy - 12, 420, 28)
+    $bar.SetBounds($cx - 180, $cy + 28, 360, 10)
+    $form.Invalidate()
+    $form.Update()
+}
+
+$fade = New-Object System.Windows.Forms.Timer
+$fade.Interval = 15
+$fade.Add_Tick({
+    $next = $form.Opacity - 0.09
+    if ($next -le 0.02) { $fade.Stop(); $form.Close(); return }
+    $form.Opacity = $next
+})
+function Start-Reveal {
+    $timer.Stop()
+    $anim.Stop()
+    $fade.Start()
+}
+
 $started = Get-Date
 $lastChange = Get-Date
 $lastText = ''
 $timer = New-Object System.Windows.Forms.Timer
-$timer.Interval = 250
+$timer.Interval = 100
 $timer.Add_Tick({
     $text = $null
     try { if (Test-Path $StatusFile) { $text = (Get-Content $StatusFile -Raw -ErrorAction Stop).Trim() } } catch { }
     if ($text -ne $script:lastText) { $script:lastText = $text; $script:lastChange = Get-Date }
+    if ($text -and $text.StartsWith('COVER')) {
+        if (-not $script:covering) { Enter-Cover ((($text -split "`n") | Select-Object -Skip 1 -First 1).Trim()) }
+        return
+    }
+    if ($text -eq 'REVEAL') { Start-Reveal; return }
     if ($text -and $text.StartsWith('ERROR')) {
         # stays open until Close is pressed
         if (-not $script:errorMode) { Set-UpdateMode $false; Enter-ErrorMode (($text -split "`n") | ForEach-Object { $_.Trim() }) }
@@ -319,7 +358,8 @@ $timer.Start()
 
 $form.Add_Shown({
     $form.Refresh()
-    $form.Opacity = 1
+    # 99%, not 100%: a fully solid window on top would make the app underneath stop drawing
+    $form.Opacity = 0.99
 })
 
 [void]$form.ShowDialog()
