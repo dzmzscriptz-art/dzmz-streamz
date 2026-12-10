@@ -54,6 +54,12 @@ export default [
         element: <routes.Party />,
     },
     {
+        id: 'vault',
+        path: '/vault',
+        view: 1,
+        element: <routes.Vault />,
+    },
+    {
         id: 'stats',
         path: '/stats',
         view: 1,

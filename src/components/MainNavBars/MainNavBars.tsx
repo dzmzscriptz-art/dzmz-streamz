@@ -25,6 +25,7 @@ const ALL_TABS = [
     { id: 'swipes', label: 'Your Swipes', icon: 'thumbs-up', href: '/swipes' },
     { id: 'wheel', label: 'Wheel', icon: 'rotate', iconOutline: 'rotate', href: '/wheel' },
     { id: 'party', label: 'Watch Party', icon: 'tv', href: '/party' },
+    { id: 'vault', label: 'Vault', icon: 'lock', iconOutline: 'lock', href: '/vault' },
     { id: 'stats', label: 'Stats', icon: 'speed', iconOutline: 'speed', href: '/stats' },
     { id: 'addons', label: 'ADDONS', icon: 'addons', href: '/addons' },
     { id: 'settings', label: 'SETTINGS', icon: 'settings', href: '/settings' },

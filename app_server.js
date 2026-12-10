@@ -93,6 +93,9 @@ const handler = (req, res) => {
     if (req.method === 'POST' && (req.url || '').startsWith('/dzmz/shots/')) {
         return shotsPostHandler(req, res);
     }
+    if ((req.url || '').startsWith('/dzmz/vault/')) {
+        return vaultHandler(req, res);
+    }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
         return send(res, 405, 'Method not allowed');
     }
@@ -547,6 +550,239 @@ const shotsPostHandler = async (req, res) => {
         return json(200, { ok: true });
     }
     return json(404, { error: 'unknown' });
+};
+
+// ---------- grabbing frames with ffmpeg (ships with Stremio 5) ----------
+let ffmpegPath = null;
+const findFfmpeg = () => {
+    if (ffmpegPath) return ffmpegPath;
+    const fsMod = require('fs');
+    const pathMod = require('path');
+    const local = process.env.LOCALAPPDATA || pathMod.join(require('os').homedir(), 'AppData', 'Local');
+    const candidates = [
+        process.env.FFMPEG_BIN,
+        pathMod.join(local, 'Programs', 'Stremio', 'ffmpeg.exe'),
+        pathMod.join(local, 'Programs', 'LNV', 'Stremio-5', 'ffmpeg.exe'),
+        pathMod.join(process.env.ProgramFiles || 'C:\\Program Files', 'Stremio', 'ffmpeg.exe'),
+    ].filter(Boolean);
+    ffmpegPath = candidates.find((file) => {
+        try {
+            return fsMod.statSync(file).isFile();
+        } catch (_) {
+            return false;
+        }
+    }) || 'ffmpeg';
+    return ffmpegPath;
+};
+
+const runFfmpeg = (args, timeoutMs) => new Promise((resolve, reject) => {
+    const pathMod = require('path');
+    const bin = findFfmpeg();
+    let errors = '';
+    let child;
+    try {
+        child = require('child_process').spawn(bin, args, {
+            cwd: bin === 'ffmpeg' ? undefined : pathMod.dirname(bin),
+            windowsHide: true,
+            stdio: ['ignore', 'ignore', 'pipe'],
+        });
+    } catch (error) {
+        return reject(error);
+    }
+    const timer = setTimeout(() => {
+        child.kill();
+        reject(new Error('Grabbing the picture took too long'));
+    }, timeoutMs);
+    child.stderr.on('data', (chunk) => {
+        errors = (errors + chunk).slice(-2000);
+    });
+    child.on('error', (error) => {
+        clearTimeout(timer);
+        reject(error.code === 'ENOENT' ? new Error('ffmpeg was not found (it comes with Stremio 5)') : error);
+    });
+    child.on('close', (code) => {
+        clearTimeout(timer);
+        if (code === 0) resolve();
+        else reject(new Error(`ffmpeg failed: ${errors.trim().split('\n').pop() || code}`));
+    });
+});
+
+const grabFrames = async (body) => {
+    const fsMod = require('fs');
+    const pathMod = require('path');
+    let url = typeof body.url === 'string' ? body.url : '';
+    if (!url && typeof body.infoHash === 'string' && /^[a-f0-9]{40}$/i.test(body.infoHash)) {
+        const fileIdx = Number.isInteger(body.fileIdx) ? body.fileIdx : -1;
+        url = `http://127.0.0.1:11470/${body.infoHash.toLowerCase()}/${fileIdx}`;
+    }
+    if (!/^https?:\/\//i.test(url)) throw new Error('This stream cannot be captured');
+    const at = Math.max(0, Number(body.at) || 0) / 1000;
+    fsMod.mkdirSync(SHOTS_DIR, { recursive: true });
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const common = ['-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'http,https,tcp,tls,crypto'];
+    if (body.mode === 'gif') {
+        const seconds = Math.min(8, Math.max(1, Number(body.seconds) || 5));
+        const start = Math.max(0, at - seconds);
+        const prefix = `g-${id}`;
+        await runFfmpeg([...common, '-ss', start.toFixed(3), '-t', String(seconds), '-i', url,
+            '-vf', 'fps=10,scale=480:-2', '-q:v', '4', '-y', pathMod.join(SHOTS_DIR, `${prefix}-%03d.jpg`)], 90000);
+        const names = fsMod.readdirSync(SHOTS_DIR).filter((name) => name.startsWith(`${prefix}-`)).sort();
+        if (names.length === 0) throw new Error('No frames came out');
+        return { names, start: start * 1000 };
+    }
+    const name = `f-${id}.jpg`;
+    await runFfmpeg([...common, '-ss', at.toFixed(3), '-i', url, '-frames:v', '1', '-q:v', '2', '-y', pathMod.join(SHOTS_DIR, name)], 60000);
+    return { names: [name] };
+};
+
+// ---------- the Vault: saved screenshots, GIFs and posters ----------
+const VAULT_EXT = /\.(jpg|jpeg|png|gif|webp)$/i;
+const vaultFile = (name) => {
+    const pathMod = require('path');
+    if (typeof name !== 'string' || name.includes('/') || name.includes('\\') || name.startsWith('.') || !VAULT_EXT.test(name)) return null;
+    return pathMod.join(picturesDir(), name);
+};
+const cleanBase = (name) => String(name || 'DZMZ STREAMZ').replace(/\.[a-z0-9]{2,4}$/i, '').replace(/[^A-Za-z0-9 _.'()-]+/g, '').trim().slice(0, 90) || 'DZMZ STREAMZ';
+const writeUnique = (base, extension, buffer) => {
+    const fsMod = require('fs');
+    const pathMod = require('path');
+    const dir = picturesDir();
+    fsMod.mkdirSync(dir, { recursive: true });
+    let file = pathMod.join(dir, `${base}.${extension}`);
+    for (let n = 2; fsMod.existsSync(file) && n < 1000; n++) file = pathMod.join(dir, `${base} (${n}).${extension}`);
+    fsMod.writeFileSync(file, buffer);
+    return pathMod.basename(file);
+};
+
+const fetchBuffer = (url, redirects = 3) => new Promise((resolve, reject) => {
+    const lib = url.startsWith('https:') ? https : require('http');
+    const request = lib.get(url, { headers: { 'user-agent': 'Mozilla/5.0 DZMZ-STREAMZ' }, timeout: 20000 }, (response) => {
+        if ([301, 302, 303, 307, 308].includes(response.statusCode) && response.headers.location && redirects > 0) {
+            response.resume();
+            return resolve(fetchBuffer(new URL(response.headers.location, url).toString(), redirects - 1));
+        }
+        if (response.statusCode !== 200) {
+            response.resume();
+            return reject(new Error(`answered ${response.statusCode}`));
+        }
+        const type = String(response.headers['content-type'] || '');
+        const chunks = [];
+        let size = 0;
+        response.on('data', (chunk) => {
+            size += chunk.length;
+            if (size > 15 * 1024 * 1024) {
+                request.destroy(new Error('too big'));
+                return;
+            }
+            chunks.push(chunk);
+        });
+        response.on('end', () => resolve({ buffer: Buffer.concat(chunks), type }));
+    });
+    request.on('timeout', () => request.destroy(new Error('took too long')));
+    request.on('error', reject);
+});
+
+const vaultHandler = async (req, res) => {
+    const fsMod = require('fs');
+    const pathMod = require('path');
+    const url = new URL(req.url, 'http://localhost');
+    const json = (status, body) => send(res, status, JSON.stringify(body), { 'content-type': 'application/json' });
+    const action = url.pathname.replace('/dzmz/vault/', '');
+    if (req.method === 'GET' && action === 'list') {
+        const dir = picturesDir();
+        let items = [];
+        try {
+            items = fsMod.readdirSync(dir)
+                .filter((name) => VAULT_EXT.test(name))
+                .map((name) => {
+                    const stat = fsMod.statSync(pathMod.join(dir, name));
+                    return { name, size: stat.size, at: stat.mtimeMs };
+                })
+                .sort((a, b) => b.at - a.at);
+        } catch (_) {
+            items = [];
+        }
+        return json(200, { folder: dir, items });
+    }
+    if (req.method === 'GET' && action === 'file') {
+        const file = vaultFile(url.searchParams.get('name'));
+        if (!file) return json(400, { error: 'bad name' });
+        try {
+            const data = fsMod.readFileSync(file);
+            const extension = file.split('.').pop().toLowerCase();
+            const type = extension === 'png' ? 'image/png' : extension === 'gif' ? 'image/gif' : extension === 'webp' ? 'image/webp' : 'image/jpeg';
+            return send(res, 200, data, { 'content-type': type, 'cache-control': 'max-age=3600' });
+        } catch (_) {
+            return json(404, { error: 'gone' });
+        }
+    }
+    if (req.method !== 'POST') return json(405, { error: 'method' });
+    if (req.headers['x-dzmz'] !== '1') return json(403, { error: 'forbidden' });
+    let body;
+    try {
+        body = JSON.parse(await readBody(req, 16 * 1024 * 1024));
+    } catch (_) {
+        return json(400, { error: 'bad request' });
+    }
+    try {
+        if (action === 'grab') {
+            return json(200, await grabFrames(body));
+        }
+        if (action === 'add') {
+            const match = typeof body.data === 'string' ? body.data.match(/^data:image\/(jpeg|png|gif);base64,([A-Za-z0-9+/=]+)$/) : null;
+            if (!match) return json(400, { error: 'not an image' });
+            const name = writeUnique(cleanBase(body.name), match[1] === 'jpeg' ? 'jpg' : match[1], Buffer.from(match[2], 'base64'));
+            return json(200, { name });
+        }
+        if (action === 'add-url') {
+            if (typeof body.url !== 'string' || !/^https?:\/\//i.test(body.url)) return json(400, { error: 'bad url' });
+            const { buffer, type } = await fetchBuffer(body.url);
+            const extension = /png/.test(type) ? 'png' : /gif/.test(type) ? 'gif' : /webp/.test(type) ? 'webp' : /jpe?g/.test(type) ? 'jpg' : null;
+            if (!extension || buffer.length < 100) return json(400, { error: 'not an image' });
+            return json(200, { name: writeUnique(cleanBase(body.name), extension, buffer) });
+        }
+        const file = vaultFile(body.name);
+        if (!file || !fsMod.existsSync(file)) return json(404, { error: 'gone' });
+        if (action === 'delete') {
+            fsMod.unlinkSync(file);
+            return json(200, { ok: true });
+        }
+        if (action === 'show') {
+            require('child_process').spawn('explorer.exe', [`/select,${file}`], { detached: true, stdio: 'ignore' }).unref();
+            return json(200, { ok: true });
+        }
+        if (action === 'saveas') {
+            // the normal Windows "Save as" window, starting on the Desktop
+            const extension = file.split('.').pop().toLowerCase();
+            const script = [
+                'Add-Type -AssemblyName System.Windows.Forms',
+                '$owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false; WindowState = "Minimized" }',
+                '$dialog = New-Object System.Windows.Forms.SaveFileDialog',
+                '$dialog.FileName = $env:DZMZ_NAME',
+                '$dialog.Filter = $env:DZMZ_FILTER',
+                '$dialog.InitialDirectory = [Environment]::GetFolderPath("Desktop")',
+                'if ($dialog.ShowDialog($owner) -eq "OK") { Write-Output $dialog.FileName }',
+            ].join('; ');
+            const chosen = await new Promise((resolve) => {
+                let out = '';
+                const child = require('child_process').spawn('powershell.exe', ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-Command', script], {
+                    windowsHide: true,
+                    env: { ...process.env, DZMZ_NAME: pathMod.basename(file), DZMZ_FILTER: `${extension.toUpperCase()} image|*.${extension}|All files|*.*` },
+                });
+                child.stdout.on('data', (chunk) => {
+                    out += chunk;
+                });
+                child.on('close', () => resolve(out.trim()));
+                child.on('error', () => resolve(''));
+            });
+            if (!chosen) return json(200, { cancelled: true });
+            fsMod.copyFileSync(file, chosen);
+            return json(200, { path: chosen });
+        }
+        return json(404, { error: 'unknown' });
+    } catch (error) {
+        return json(500, { error: String(error && error.message || error) });
+    }
 };
 
 // ---------- intro / recap / credits times ----------

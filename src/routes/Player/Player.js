@@ -1451,7 +1451,7 @@ const Player = () => {
             <PlayerPartyOverlay controlsHidden={overlayHidden} />
             <DzmzTools
                 video={video}
-                shell={platform.shell}
+                stream={player.selected?.stream ?? null}
                 title={partyWatching?.title ?? metaItemContent?.name ?? ''}
                 metaType={metaItemContent?.type ?? null}
                 metaId={metaItemContent?.id ?? null}

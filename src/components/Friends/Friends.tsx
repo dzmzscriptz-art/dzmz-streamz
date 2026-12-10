@@ -496,7 +496,10 @@ export const saveImage = async (dataUrl: string, filename: string): Promise<stri
             body: JSON.stringify({ name: filename, data: dataUrl }),
         });
         const body = await response.json().catch(() => null);
-        if (response.ok && typeof body?.path === 'string') return body.path;
+        if (response.ok && typeof body?.path === 'string') {
+            window.dispatchEvent(new Event('dzmz-vault-changed'));
+            return body.path;
+        }
         throw new Error(body?.error || `answered ${response.status}`);
     } catch (error) {
         // not in the desktop app: try a normal download
@@ -620,11 +623,31 @@ export const RecommendMenu = () => {
         };
     }, [request]);
 
-    if (!request || !extras.recommendFriends) return null;
+    if (!request) return null;
+    const recommending = extras.recommendFriends;
     const sorted = [...friends].sort((a, b) => Number(Boolean(live.presence[b.id]?.online)) - Number(Boolean(live.presence[a.id]?.online)) || a.name.localeCompare(b.name));
     const width = 260;
     const left = Math.min(request.x, window.innerWidth - width - 12);
-    const top = Math.min(request.y, window.innerHeight - Math.min(420, 90 + sorted.length * 48) - 12);
+    const top = Math.max(12, Math.min(request.y, window.innerHeight - Math.min(460, 130 + (recommending ? sorted.length * 48 : 0)) - 12));
+    const savePoster = () => {
+        const item = request.item;
+        setRequest(null);
+        if (!item.poster) {
+            toast.show({ type: 'error', title: 'This one has no poster', timeout: 3000 });
+            return;
+        }
+        fetch(`${window.location.origin}/dzmz/vault/add-url`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-dzmz': '1' },
+            body: JSON.stringify({ url: item.poster, name: `Poster - ${item.name}` }),
+        })
+            .then((response) => (response.ok ? response.json() : response.json().then((body) => Promise.reject(new Error(body?.error || 'failed')))))
+            .then(() => {
+                window.dispatchEvent(new Event('dzmz-vault-changed'));
+                toast.show({ type: 'success', title: `Poster of ${item.name} saved to your Vault`, timeout: 3000 });
+            })
+            .catch((error) => toast.show({ type: 'error', title: `Could not save the poster (${error.message})`, timeout: 4000 }));
+    };
     const send = (friend: Friend) => {
         const result = recommendToFriend(friend.id, request.item);
         if (result === 'queued') toast.show({ type: 'info', title: `${friend.name} is offline - they'll get it when they open DZMZ STREAMZ`, timeout: 4000 });
@@ -636,9 +659,13 @@ export const RecommendMenu = () => {
             setRequest(null);
         }}>
             <div className={styles['menu']} style={{ left, top, width }} onClick={(event) => event.stopPropagation()}>
-                <div className={styles['menu-title']}>Recommend <b>{request.item.name}</b> to…</div>
+                <button type={'button'} className={styles['menu-item']} onClick={savePoster}>
+                    <span className={styles['menu-icon']}>🖼</span>
+                    <span className={styles['menu-name']}>Save poster to Vault</span>
+                </button>
+                {recommending ? <div className={styles['menu-title']}>Recommend <b>{request.item.name}</b> to…</div> : null}
                 {
-                    sorted.length === 0 ?
+                    !recommending ? null : sorted.length === 0 ?
                         <div className={styles['menu-empty']}>Add friends in the Watch Party tab first.</div>
                         :
                         <div className={styles['menu-list']}>

@@ -18,7 +18,6 @@ const { default: getMetaDetailsHref } = require('stremio/common/getMetaDetailsHr
 const { ICON_FOR_TYPE } = require('stremio/common/CONSTANTS');
 const styles = require('./styles');
 
-const { getExtras } = require('stremio/common/extras');
 const { openRecommendMenu } = require('stremio/components/Friends');
 
 const MetaItem = React.memo(({ className, type, name, poster, posterShape, posterChangeCursor, progress, newVideos, options, actionMenu, deepLinks, href: customHref, dataset, optionOnSelect, onDismissClick, onPlayClick, watched, live, ...props }) => {
@@ -86,9 +85,9 @@ const MetaItem = React.memo(({ className, type, name, poster, posterShape, poste
             return;
         }
 
-        // DZMZ: right-click -> recommend to a friend (when turned on in Settings)
+        // DZMZ: right-click -> save the poster to the Vault, or recommend it to a friend
         const target = typeof href === 'string' ? href.match(/#\/(?:metadetails|detail)\/([^/?]+)\/([^/?]+)/) : null;
-        if (getExtras().recommendFriends && target !== null) {
+        if (target !== null) {
             event.preventDefault();
             openRecommendMenu({
                 x: event.clientX,

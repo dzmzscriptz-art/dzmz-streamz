@@ -2,9 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import classNames from 'classnames';
 import { useExtras } from 'stremio/common/extras';
 import { fetchCast, searchPerson, type CastMember } from 'stremio/common/cinemeta';
-import { ImageViewer, downloadName } from 'stremio/components/Friends';
-import { isFriendOnline, sendShotToFriend, useFriends } from 'stremio/common/friends';
-import { getParty } from 'stremio/common/watchParty';
 import useToast from 'stremio/common/Toast/useToast';
 // @ts-ignore - small bundled GIF encoder (MIT), see src/vendor/gifenc.js
 import { GIFEncoder, applyPalette, quantize } from 'stremio/vendor/gifenc';
@@ -16,7 +13,6 @@ type VideoLike = {
     setTime: (time: number) => void,
 };
 
-type ShellLike = { active: boolean, send: (method: string, ...args: any[]) => void };
 
 const GIF_WIDTH = 480;
 const GIF_SECONDS = 5;
@@ -41,56 +37,77 @@ const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, rejec
     image.src = src;
 });
 
-let shotsDir: { dir: string, sep: string } | null = null;
+export type StreamRef = { url?: string | null, infoHash?: string | null, fileIdx?: number | null } | null;
 
-// one frame of the video, as big as it comes (or scaled to maxWidth)
-const grabFrame = async (shell: ShellLike, maxWidth?: number): Promise<HTMLCanvasElement> => {
-    const draw = (source: CanvasImageSource, width: number, height: number) => {
-        const scale = maxWidth && width > maxWidth ? maxWidth / width : 1;
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(width * scale);
-        canvas.height = Math.round(height * scale);
-        canvas.getContext('2d')!.drawImage(source, 0, 0, canvas.width, canvas.height);
-        return canvas;
-    };
-    // in a browser the picture is in a <video> element
-    const element = document.querySelector('video');
-    if (element && element.videoWidth > 0) {
-        try {
-            const canvas = draw(element, element.videoWidth, element.videoHeight);
-            canvas.getContext('2d')!.getImageData(0, 0, 1, 1); // throws if the picture is locked
-            return canvas;
-        } catch {
-            // fall through to the desktop player
-        }
-    }
-    // in the desktop app the desktop player (mpv) saves the frame, and the app server hands it back
-    if (!shell.active) throw new Error('Screenshots need the DZMZ STREAMZ desktop app.');
-    if (!shotsDir) {
-        const response = await fetch(`${window.location.origin}/dzmz/shots/dir`);
-        if (!response.ok) throw new Error('The screenshot folder is not available. Restart DZMZ STREAMZ.');
-        shotsDir = await response.json();
-    }
-    const name = `f-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
-    shell.send('mpv-command', ['screenshot-to-file', `${shotsDir!.dir}${shotsDir!.sep}${name}`, 'video']);
-    for (let attempt = 0; attempt < 40; attempt++) {
-        await sleep(attempt === 0 ? 60 : 100);
-        const response = await fetch(`${window.location.origin}/dzmz/shots/file?name=${name}`).catch(() => null);
-        if (!response || !response.ok) continue;
-        const blob = await response.blob();
-        const url = URL.createObjectURL(blob);
-        try {
-            const image = await loadImage(url);
-            fetch(`${window.location.origin}/dzmz/shots/file?name=${name}&delete=1`).catch(() => undefined);
-            return draw(image, image.naturalWidth, image.naturalHeight);
-        } catch {
-            // still being written: try again
-        } finally {
-            URL.revokeObjectURL(url);
-        }
-    }
-    throw new Error('The player did not save the frame.');
+const imageToCanvas = (image: HTMLImageElement, maxWidth?: number) => {
+    const scale = maxWidth && image.naturalWidth > maxWidth ? maxWidth / image.naturalWidth : 1;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(image.naturalWidth * scale);
+    canvas.height = Math.round(image.naturalHeight * scale);
+    canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas;
 };
+
+const post = async (path: string, body: unknown) => {
+    const response = await fetch(`${window.location.origin}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-dzmz': '1' },
+        body: JSON.stringify(body),
+    });
+    const json = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(json?.error || `answered ${response.status}`);
+    return json;
+};
+
+const loadShot = async (name: string, maxWidth?: number) => {
+    const response = await fetch(`${window.location.origin}/dzmz/shots/file?name=${name}&delete=1`);
+    if (!response.ok) throw new Error('The picture did not come out');
+    const url = URL.createObjectURL(await response.blob());
+    try {
+        return imageToCanvas(await loadImage(url), maxWidth);
+    } finally {
+        URL.revokeObjectURL(url);
+    }
+};
+
+// frames come straight from the stream (ffmpeg, which ships with Stremio 5), so the movie keeps playing
+const grabFromStream = async (stream: StreamRef, at: number, mode: 'frame' | 'gif') => {
+    if (!stream || (!stream.url && !stream.infoHash)) throw new Error('This stream cannot be captured');
+    const result = await post('/dzmz/vault/grab', {
+        url: stream.url ?? null,
+        infoHash: stream.infoHash ?? null,
+        fileIdx: typeof stream.fileIdx === 'number' ? stream.fileIdx : null,
+        at,
+        mode,
+        seconds: GIF_SECONDS,
+    });
+    const names: string[] = Array.isArray(result?.names) ? result.names : [];
+    if (names.length === 0) throw new Error('The picture did not come out');
+    return names;
+};
+
+// in a browser the picture can be read straight from the <video> element
+const grabFromElement = (maxWidth?: number): HTMLCanvasElement | null => {
+    const element = document.querySelector('video');
+    if (!element || element.videoWidth === 0) return null;
+    try {
+        const scale = maxWidth && element.videoWidth > maxWidth ? maxWidth / element.videoWidth : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(element.videoWidth * scale);
+        canvas.height = Math.round(element.videoHeight * scale);
+        const context = canvas.getContext('2d')!;
+        context.drawImage(element, 0, 0, canvas.width, canvas.height);
+        context.getImageData(0, 0, 1, 1);
+        return canvas;
+    } catch {
+        return null;
+    }
+};
+
+export const addToVault = (name: string, data: string) => post('/dzmz/vault/add', { name, data }).then((result) => {
+    window.dispatchEvent(new Event('dzmz-vault-changed'));
+    return result;
+});
 
 // title + time in the corner, DZMZ STREAMZ in the other
 const stamp = (canvas: HTMLCanvasElement, title: string, time: string) => {
@@ -131,149 +148,77 @@ const blobToDataUrl = (blob: Blob) => new Promise<string>((resolve, reject) => {
     reader.readAsDataURL(blob);
 });
 
-type Result = { src: string, mime: 'image/jpeg' | 'image/gif', canvas: HTMLCanvasElement | null };
 
 // ---------- screenshot / GIF buttons ----------
 
-const CaptureTool = ({ video, shell, title, hidden }: { video: VideoLike, shell: ShellLike, title: string, hidden: boolean }) => {
+const CaptureTool = ({ video, stream, title, hidden }: { video: VideoLike, stream: StreamRef, title: string, hidden: boolean }) => {
     const toast = useToast();
-    const friends = useFriends();
     const [busy, setBusy] = useState<string | null>(null);
-    const [result, setResult] = useState<Result | null>(null);
-    const [sendOpen, setSendOpen] = useState(false);
     const videoRef = useRef(video);
     videoRef.current = video;
 
+    const saved = useCallback((kind: string) => {
+        toast.show({ type: 'success', title: `${kind} saved to your Vault`, timeout: 3000 });
+    }, [toast]);
+
     const screenshot = useCallback(async () => {
         if (busy) return;
+        const at = videoRef.current.state.time;
+        if (at === null) return;
         setBusy('Taking screenshot…');
         try {
-            const canvas = await grabFrame(shell);
-            stamp(canvas, title, formatTime(videoRef.current.state.time));
-            setResult({ src: canvas.toDataURL('image/jpeg', 0.9), mime: 'image/jpeg', canvas });
+            let canvas = grabFromElement();
+            if (!canvas) {
+                const [name] = await grabFromStream(stream, at, 'frame');
+                canvas = await loadShot(name);
+            }
+            stamp(canvas, title, formatTime(at));
+            await addToVault(`${title || 'Screenshot'} ${formatTime(at).replace(/:/g, '.')}`, canvas.toDataURL('image/jpeg', 0.92));
+            saved('📸 Screenshot');
         } catch (error) {
-            toast.show({ type: 'error', title: error instanceof Error ? error.message : 'Screenshot failed', timeout: 4000 });
+            toast.show({ type: 'error', title: error instanceof Error ? error.message : 'Screenshot failed', timeout: 5000 });
         } finally {
             setBusy(null);
         }
-    }, [busy, shell, title, toast]);
+    }, [busy, stream, title, toast, saved]);
 
     const makeGif = useCallback(async () => {
         if (busy) return;
-        const current = videoRef.current;
-        if (current.state.time === null) return;
-        // the last 5 seconds: jump back, record while it plays (in a watch party: the next 5 seconds instead)
-        const inParty = getParty().status === 'connected';
-        const end = current.state.time;
+        const at = videoRef.current.state.time;
+        if (at === null) return;
         try {
-            if (!inParty) {
-                setBusy('Rewinding 5 seconds…');
-                current.setTime(Math.max(0, end - GIF_SECONDS * 1000));
-                await sleep(900);
-            }
-            if (videoRef.current.state.paused) videoRef.current.setPaused(false);
-            const frames: { canvas: HTMLCanvasElement, delay: number }[] = [];
-            const started = Date.now();
-            let last = started;
-            while (Date.now() - started < GIF_SECONDS * 1000 && frames.length < 60) {
-                setBusy(`Recording GIF… ${Math.max(1, Math.ceil(GIF_SECONDS - (Date.now() - started) / 1000))}s`);
-                const canvas = await grabFrame(shell, GIF_WIDTH);
-                const now = Date.now();
-                if (frames.length > 0) frames[frames.length - 1].delay = Math.max(40, now - last);
-                frames.push({ canvas, delay: 120 });
-                last = now;
-                const wait = 110 - (Date.now() - now);
-                if (wait > 0) await sleep(wait);
-            }
-            if (frames.length < 2) throw new Error('Not enough frames for a GIF.');
+            setBusy('Grabbing the last 5 seconds…');
+            const names = await grabFromStream(stream, at, 'gif');
             setBusy('Making GIF…');
-            await sleep(30);
-            const timeText = formatTime(inParty ? end : end - GIF_SECONDS * 1000);
+            const frames: { canvas: HTMLCanvasElement, delay: number }[] = [];
+            for (const name of names) {
+                frames.push({ canvas: await loadShot(name, GIF_WIDTH), delay: 100 });
+            }
+            const timeText = formatTime(Math.max(0, at - GIF_SECONDS * 1000));
             frames.forEach(({ canvas }) => stamp(canvas, title, timeText));
+            await sleep(20);
             const blob = toGif(frames);
-            setResult({ src: await blobToDataUrl(blob), mime: 'image/gif', canvas: null });
+            await addToVault(`${title || 'GIF'} ${timeText.replace(/:/g, '.')}`, await blobToDataUrl(blob));
+            saved('🎞 GIF');
         } catch (error) {
-            toast.show({ type: 'error', title: error instanceof Error ? error.message : 'GIF failed', timeout: 4000 });
+            toast.show({ type: 'error', title: error instanceof Error ? error.message : 'GIF failed', timeout: 5000 });
         } finally {
             setBusy(null);
         }
-    }, [busy, shell, title, toast]);
-
-    const copy = useCallback(() => {
-        if (!result?.canvas) return;
-        result.canvas.toBlob((blob) => {
-            if (!blob || typeof ClipboardItem === 'undefined') {
-                toast.show({ type: 'error', title: 'Copying pictures is not supported here', timeout: 3000 });
-                return;
-            }
-            navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
-                .then(() => toast.show({ type: 'success', title: 'Copied - paste it anywhere', timeout: 2500 }))
-                .catch(() => toast.show({ type: 'error', title: 'Could not copy', timeout: 3000 }));
-        }, 'image/png');
-    }, [result, toast]);
-
-    const send = useCallback((id: string, name: string) => {
-        if (!result) return;
-        const outcome = sendShotToFriend(id, { mime: result.mime, data: result.src, title });
-        toast.show(outcome === 'sent' ?
-            { type: 'success', title: `Sent to ${name}`, timeout: 2500 }
-            : outcome === 'too-big' ?
-                { type: 'error', title: 'Too big to send - save it instead', timeout: 3500 }
-                :
-                { type: 'info', title: `${name} is offline`, timeout: 3000 });
-        setSendOpen(false);
-    }, [result, title, toast]);
+    }, [busy, stream, title, toast, saved]);
 
     return (
-        <>
-            <div className={classNames(styles['capture-bar'], { [styles['faded']]: hidden && !busy })}>
-                {
-                    busy ?
-                        <div className={styles['capture-busy']}><span className={styles['rec-dot']} />{busy}</div>
-                        :
-                        <>
-                            <button type={'button'} className={styles['capture-button']} title={'Screenshot'} onClick={screenshot}>📸</button>
-                            <button type={'button'} className={styles['capture-button']} title={'GIF of the last 5 seconds'} onClick={makeGif}>GIF</button>
-                        </>
-                }
-            </div>
+        <div className={classNames(styles['capture-bar'], { [styles['faded']]: hidden && !busy })}>
             {
-                result ?
-                    <ImageViewer
-                        src={result.src}
-                        title={result.mime === 'image/gif' ? 'Your GIF' : 'Your screenshot'}
-                        filename={downloadName(title, result.mime)}
-                        onClose={() => {
-                            setResult(null);
-                            setSendOpen(false);
-                        }}
-                    >
-                        {result.canvas ? <button type={'button'} className={styles['ghost']} onClick={copy}>Copy</button> : null}
-                        {
-                            friends.length > 0 ?
-                                <div className={styles['send-wrap']}>
-                                    <button type={'button'} className={styles['ghost']} onClick={() => setSendOpen((value) => !value)}>Send to a friend ▾</button>
-                                    {
-                                        sendOpen ?
-                                            <div className={styles['send-menu']}>
-                                                {friends.map((friend) => (
-                                                    <button key={friend.id} type={'button'} className={styles['send-item']} disabled={!isFriendOnline(friend.id)} onClick={() => send(friend.id, friend.name)}>
-                                                        {friend.name}{isFriendOnline(friend.id) ? '' : ' (offline)'}
-                                                    </button>
-                                                ))}
-                                            </div>
-                                            :
-                                            null
-                                    }
-                                </div>
-                                :
-                                null
-                        }
-                    </ImageViewer>
+                busy ?
+                    <div className={styles['capture-busy']}><span className={styles['rec-dot']} />{busy}</div>
                     :
-                    null
+                    <>
+                        <button type={'button'} className={styles['capture-button']} title={'Screenshot (saved to your Vault)'} onClick={screenshot}>📸</button>
+                        <button type={'button'} className={styles['capture-button']} title={'GIF of the last 5 seconds (saved to your Vault)'} onClick={makeGif}>GIF</button>
+                    </>
             }
-        </>
+        </div>
     );
 };
 
@@ -373,18 +318,18 @@ const PauseCast = ({ type, id, title, paused }: { type: string, id: string, titl
 
 type Props = {
     video: VideoLike,
-    shell: ShellLike,
+    stream: StreamRef,
     title: string,
     metaType: string | null,
     metaId: string | null,
     controlsHidden: boolean,
 };
 
-const DzmzTools = ({ video, shell, title, metaType, metaId, controlsHidden }: Props) => {
+const DzmzTools = ({ video, stream, title, metaType, metaId, controlsHidden }: Props) => {
     const extras = useExtras();
     return (
         <>
-            {extras.captureTool ? <CaptureTool video={video} shell={shell} title={title} hidden={controlsHidden} /> : null}
+            {extras.captureTool ? <CaptureTool video={video} stream={stream} title={title} hidden={controlsHidden} /> : null}
             {
                 extras.pauseCast && metaType && metaId && /^tt\d+$/.test(metaId) ?
                     <PauseCast type={metaType} id={metaId} title={title} paused={video.state.paused === true} />
