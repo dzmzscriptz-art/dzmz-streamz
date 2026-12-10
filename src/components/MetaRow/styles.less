@@ -180,3 +180,19 @@
         }
     }
 }
+
+// DZMZ: "Hide" only shows while hovering the row
+.meta-row-container {
+    .header-container .hide-row {
+        opacity: 0;
+        transition: opacity 0.15s ease;
+    }
+
+    &:hover .header-container .hide-row {
+        opacity: 0.6;
+
+        &:hover {
+            opacity: 1;
+        }
+    }
+}

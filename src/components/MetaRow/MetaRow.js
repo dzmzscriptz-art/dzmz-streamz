@@ -11,7 +11,7 @@ const useTranslate = require('stremio/common/useTranslate');
 const MetaRowPlaceholder = require('./MetaRowPlaceholder');
 const styles = require('./styles');
 
-const MetaRow = ({ className, title, catalog, message, itemComponent, notifications }) => {
+const MetaRow = ({ className, title, catalog, message, itemComponent, notifications, onHide }) => {
     const t = useTranslate();
 
     const catalogTitle = React.useMemo(() => {
@@ -37,6 +37,14 @@ const MetaRow = ({ className, title, catalog, message, itemComponent, notificati
                             null
                     }
                 </div>
+                {
+                    typeof onHide === 'function' ?
+                        <Button className={classnames(styles['see-all-container'], styles['hide-row'])} title={'Hide this row from the Board (bring it back in Settings)'} onClick={() => onHide(catalogTitle)} tabIndex={-1}>
+                            <div className={styles['label']}>Hide</div>
+                        </Button>
+                        :
+                        null
+                }
                 {
                     href ?
                         <Button className={styles['see-all-container']} title={t.string('BUTTON_SEE_ALL')} href={href} tabIndex={-1}>
@@ -110,6 +118,7 @@ MetaRow.propTypes = {
     }),
     itemComponent: PropTypes.elementType,
     notifications: PropTypes.object,
+    onHide: PropTypes.func,
     openCustomize: PropTypes.func,
     ctx: PropTypes.object,
 };

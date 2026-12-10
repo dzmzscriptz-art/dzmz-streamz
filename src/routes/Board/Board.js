@@ -12,6 +12,7 @@ const { default: useLiveTvContinueWatching } = require('./useLiveTvContinueWatch
 const { default: Spotlight, Placeholder: SpotlightPlaceholder } = require('./Spotlight');
 const { default: useScrolledPast } = require('./Spotlight/useScrolledPast');
 const { LiveWall } = require('stremio/components/DzmzExtras');
+const { hideRow, rowKey, useHiddenRows } = require('stremio/common/hiddenRows');
 const styles = require('./styles');
 const { default: StreamingServerWarning } = require('./StreamingServerWarning');
 const { default: WelcomeSupportersModal } = require('stremio/components/WelcomeSupportersModal');
@@ -42,6 +43,8 @@ const Board = () => {
             isNaN(profile.settings.streamingServerWarningDismissed.getTime()) ||
             profile.settings.streamingServerWarningDismissed.getTime() < Date.now());
     }, [profile.settings, streamingServer.settings]);
+    const hiddenRows = useHiddenRows();
+    const hiddenKeys = React.useMemo(() => new Set(hiddenRows.map(({ key }) => key)), [hiddenRows]);
     const { catalogRows, scrollContainerRef, onScroll } = useVisibleCatalogs({
         catalogs: board.catalogs,
         loadRange: loadBoardRows,
@@ -96,6 +99,13 @@ const Board = () => {
                             null
                     }
                     {catalogRows.map(({ catalog, index }) => {
+                        // rows you hid stay hidden (the loading order is unchanged)
+                        const key = rowKey(catalog);
+                        if (key !== null && hiddenKeys.has(key)) {
+                            return null;
+                        }
+
+                        const onHide = key !== null ? (label) => hideRow(key, label) : undefined;
                         switch (catalog.content?.type) {
                             case 'Ready': {
                                 return (
@@ -104,6 +114,7 @@ const Board = () => {
                                         className={classnames(styles['board-row'], styles[`board-row-${catalog.content.content[0].posterShape}`], 'animation-fade-in')}
                                         catalog={catalog}
                                         itemComponent={MetaItem}
+                                        onHide={onHide}
                                     />
                                 );
                             }
@@ -115,6 +126,7 @@ const Board = () => {
                                             className={classnames(styles['board-row'], 'animation-fade-in')}
                                             catalog={catalog}
                                             message={catalog.content.content}
+                                            onHide={onHide}
                                         />
                                     );
                                 }
