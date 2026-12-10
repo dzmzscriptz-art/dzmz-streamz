@@ -90,6 +90,9 @@ const resolveFile = (urlPath) => {
 };
 
 const handler = (req, res) => {
+    if (req.method === 'POST' && (req.url || '').startsWith('/dzmz/shots/')) {
+        return shotsPostHandler(req, res);
+    }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
         return send(res, 405, 'Method not allowed');
     }
@@ -466,6 +469,82 @@ const shotsHandler = (req, res) => {
             }
         }
         return send(res, 200, data, { 'content-type': name.endsWith('.png') ? 'image/png' : 'image/jpeg', 'cache-control': 'no-store' });
+    }
+    return json(404, { error: 'unknown' });
+};
+
+// saving screenshots/GIFs into Pictures\DZMZ STREAMZ (the app window cannot do normal downloads)
+const picturesDir = () => {
+    const fsMod = require('fs');
+    const pathMod = require('path');
+    const home = require('os').homedir();
+    const candidates = [pathMod.join(home, 'OneDrive', 'Pictures'), pathMod.join(home, 'Pictures'), home];
+    const base = candidates.find((dir) => {
+        try {
+            return fsMod.statSync(dir).isDirectory();
+        } catch (_) {
+            return false;
+        }
+    }) || home;
+    return pathMod.join(base, 'DZMZ STREAMZ');
+};
+
+const readBody = (req, limit) => new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (chunk) => {
+        size += chunk.length;
+        if (size > limit) {
+            reject(new Error('too big'));
+            req.destroy();
+            return;
+        }
+        chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+});
+
+const shotsPostHandler = async (req, res) => {
+    const fsMod = require('fs');
+    const pathMod = require('path');
+    const json = (status, body) => send(res, status, JSON.stringify(body), { 'content-type': 'application/json' });
+    // only the app itself (a custom header means other websites cannot send this)
+    if (req.headers['x-dzmz'] !== '1') return json(403, { error: 'forbidden' });
+    const url = new URL(req.url, 'http://localhost');
+    let body;
+    try {
+        body = JSON.parse(await readBody(req, 16 * 1024 * 1024));
+    } catch (_) {
+        return json(400, { error: 'bad request' });
+    }
+    if (url.pathname === '/dzmz/shots/save') {
+        const match = typeof body.data === 'string' ? body.data.match(/^data:image\/(jpeg|png|gif);base64,([A-Za-z0-9+/=]+)$/) : null;
+        if (!match) return json(400, { error: 'not an image' });
+        const extension = match[1] === 'jpeg' ? 'jpg' : match[1];
+        const base = String(body.name || 'DZMZ STREAMZ').replace(/\.[a-z0-9]{2,4}$/i, '').replace(/[^A-Za-z0-9 _.-]+/g, '').trim().slice(0, 80) || 'DZMZ STREAMZ';
+        const dir = picturesDir();
+        try {
+            fsMod.mkdirSync(dir, { recursive: true });
+            let file = pathMod.join(dir, `${base}.${extension}`);
+            for (let n = 2; fsMod.existsSync(file) && n < 1000; n++) file = pathMod.join(dir, `${base} (${n}).${extension}`);
+            fsMod.writeFileSync(file, Buffer.from(match[2], 'base64'));
+            return json(200, { path: file, folder: dir });
+        } catch (error) {
+            return json(500, { error: String(error && error.message || error) });
+        }
+    }
+    if (url.pathname === '/dzmz/shots/open') {
+        const target = typeof body.path === 'string' ? body.path : '';
+        const dir = picturesDir();
+        // only ever open our own folder
+        if (!target.startsWith(dir)) return json(400, { error: 'not ours' });
+        try {
+            require('child_process').spawn('explorer.exe', [`/select,${target}`], { detached: true, stdio: 'ignore' }).unref();
+        } catch (_) {
+            // not on Windows
+        }
+        return json(200, { ok: true });
     }
     return json(404, { error: 'unknown' });
 };

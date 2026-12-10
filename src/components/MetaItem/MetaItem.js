@@ -87,7 +87,7 @@ const MetaItem = React.memo(({ className, type, name, poster, posterShape, poste
         }
 
         // DZMZ: right-click -> recommend to a friend (when turned on in Settings)
-        const target = typeof href === 'string' ? href.match(/#\/metadetails\/([^/?]+)\/([^/?]+)/) : null;
+        const target = typeof href === 'string' ? href.match(/#\/(?:metadetails|detail)\/([^/?]+)\/([^/?]+)/) : null;
         if (getExtras().recommendFriends && target !== null) {
             event.preventDefault();
             openRecommendMenu({

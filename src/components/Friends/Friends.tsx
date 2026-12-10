@@ -487,7 +487,43 @@ export const downloadName = (title: string, mime: string) => {
     return `${base} ${stamp}.${mime === 'image/gif' ? 'gif' : mime === 'image/png' ? 'png' : 'jpg'}`;
 };
 
+// the app window cannot do normal downloads, so the DZMZ app server writes the file into Pictures\DZMZ STREAMZ
+export const saveImage = async (dataUrl: string, filename: string): Promise<string> => {
+    try {
+        const response = await fetch(`${window.location.origin}/dzmz/shots/save`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-dzmz': '1' },
+            body: JSON.stringify({ name: filename, data: dataUrl }),
+        });
+        const body = await response.json().catch(() => null);
+        if (response.ok && typeof body?.path === 'string') return body.path;
+        throw new Error(body?.error || `answered ${response.status}`);
+    } catch (error) {
+        // not in the desktop app: try a normal download
+        const link = document.createElement('a');
+        link.href = dataUrl;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        return '';
+    }
+};
+
+const showInFolder = (path: string) => {
+    fetch(`${window.location.origin}/dzmz/shots/open`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-dzmz': '1' },
+        body: JSON.stringify({ path }),
+    }).catch(() => undefined);
+};
+
 export const ImageViewer = ({ src, title, filename, onClose, children }: { src: string, title: string, filename: string, onClose: () => void, children?: React.ReactNode }) => {
+    const [saved, setSaved] = useState<string | null>(null);
+    const [saving, setSaving] = useState(false);
+    useEffect(() => {
+        setSaved(null);
+    }, [src]);
     useEffect(() => {
         const onKey = (event: KeyboardEvent) => {
             if (event.key === 'Escape') {
@@ -506,8 +542,29 @@ export const ImageViewer = ({ src, title, filename, onClose, children }: { src: 
                     <button type={'button'} className={styles['close']} onClick={onClose} aria-label={'Close'}>✕</button>
                 </div>
                 <img className={styles['viewer-image']} src={src} alt={''} />
+                {
+                    saved ?
+                        <div className={styles['saved-line']}>
+                            ✓ Saved to <b>{saved}</b>
+                            <button type={'button'} className={styles['ghost']} onClick={() => showInFolder(saved)}>Show in folder</button>
+                        </div>
+                        :
+                        null
+                }
                 <div className={styles['viewer-actions']}>
-                    <a className={styles['primary']} href={src} download={filename}>Save</a>
+                    <button
+                        type={'button'}
+                        className={styles['primary']}
+                        disabled={saving}
+                        onClick={() => {
+                            setSaving(true);
+                            saveImage(src, filename).then((path) => {
+                                if (path) setSaved(path);
+                            }).finally(() => setSaving(false));
+                        }}
+                    >
+                        {saving ? 'Saving…' : saved ? 'Save again' : 'Save'}
+                    </button>
                     {children}
                 </div>
             </div>

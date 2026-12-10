@@ -110,6 +110,21 @@ const App = () => {
         };
     }, [services]);
 
+    // it is an app, not a web page: no browser right-click menu (Save image, Copy link…),
+    // except where it is useful - in text boxes and on selected text
+    React.useEffect(() => {
+        const onContextMenu = (event) => {
+            const target = event.target;
+            const editable = target instanceof Element && target.closest('input, textarea, [contenteditable="true"]');
+            const selected = typeof window.getSelection === 'function' && String(window.getSelection() || '').length > 0;
+            if (!editable && !selected) {
+                event.preventDefault();
+            }
+        };
+        document.addEventListener('contextmenu', onContextMenu);
+        return () => document.removeEventListener('contextmenu', onContextMenu);
+    }, []);
+
     // an earlier version filled in the username from the email address: drop that so nobody sees it
     React.useEffect(() => {
         const email = profile.auth?.user?.email;
