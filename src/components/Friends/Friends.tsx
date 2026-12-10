@@ -15,6 +15,7 @@ import {
     removeFriend,
     requestFavorites,
     setShareFavorites,
+    setShareRatings,
     startFriends,
     useFriends,
     useFriendSettings,
@@ -370,10 +371,16 @@ export const FriendsPanel = () => {
                     }
                     {message ? <div className={styles['muted']}>{message}</div> : null}
                 </form>
-                <label className={styles['privacy']}>
-                    <input type={'checkbox'} checked={settings.shareFavorites} onChange={(event) => setShareFavorites(event.target.checked)} />
-                    <span>Friends can see my favorites and ratings</span>
-                </label>
+                <div className={styles['privacy-group']}>
+                    <label className={styles['privacy']}>
+                        <input type={'checkbox'} checked={settings.shareFavorites === true} onChange={(event) => setShareFavorites(event.target.checked)} />
+                        <span>Friends can see my favorites</span>
+                    </label>
+                    <label className={styles['privacy']}>
+                        <input type={'checkbox'} checked={settings.shareRatings === true} onChange={(event) => setShareRatings(event.target.checked)} />
+                        <span>Friends can see my ratings</span>
+                    </label>
+                </div>
             </div>
 
             {

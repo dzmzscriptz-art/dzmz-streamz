@@ -36,7 +36,7 @@ export type FriendNotice =
     | { kind: 'request', id: string, from: string, fromName: string }
     | { kind: 'accepted', id: string, from: string, fromName: string };
 
-type Settings = { shareFavorites: boolean };
+type Settings = { shareFavorites: boolean, shareRatings: boolean };
 
 type Wire =
     | { t: 'hi', id: string, name: string, avatar: string | null, party: string | null, watching: string | null }
@@ -61,7 +61,7 @@ const idStore = createLocalStore<string>('dzmz-friend-id', '');
 const friendsStore = createLocalStore<Friend[]>('dzmz-friends', []);
 const incomingStore = createLocalStore<FriendRequest[]>('dzmz-friend-requests-in', []);
 const outgoingStore = createLocalStore<FriendRequest[]>('dzmz-friend-requests-out', []);
-const settingsStore = createLocalStore<Settings>('dzmz-friend-settings', { shareFavorites: false });
+const settingsStore = createLocalStore<Settings>('dzmz-friend-settings', { shareFavorites: false, shareRatings: false });
 
 export const getMyId = () => {
     let id = idStore.get();
@@ -79,6 +79,7 @@ export const useIncomingRequests = incomingStore.use;
 export const useOutgoingRequests = outgoingStore.use;
 export const useFriendSettings = settingsStore.use;
 export const setShareFavorites = (shareFavorites: boolean) => settingsStore.set((current) => ({ ...current, shareFavorites }));
+export const setShareRatings = (shareRatings: boolean) => settingsStore.set((current) => ({ ...current, shareRatings }));
 
 const myName = () => getUsername();
 const isFriend = (id: string) => friendsStore.get().some((friend) => friend.id === id);
@@ -224,22 +225,27 @@ const handle = (id: string, message: Wire) => {
         }
         case 'fav-req':
             if (!isFriend(id)) break;
-            if (!settingsStore.get().shareFavorites) {
+        {
+            // two separate switches: favorites, ratings - either one, both or neither
+            const { shareFavorites, shareRatings } = { shareFavorites: false, shareRatings: false, ...settingsStore.get() };
+            if (!shareFavorites && !shareRatings) {
                 sendTo(id, { t: 'favs-hidden' });
                 break;
             }
+            const list = getFavorites().filter((item) => shareFavorites || getRating(item.id) !== null);
             sendTo(id, {
                 t: 'favs',
-                items: getFavorites().slice(0, 500).map((item) => ({
+                items: list.slice(0, 500).map((item) => ({
                     id: item.id,
                     type: item.type,
                     name: item.name,
                     poster: item.poster,
                     releaseInfo: item.releaseInfo,
-                    rating: getRating(item.id),
+                    rating: shareRatings ? getRating(item.id) : null,
                 })),
             });
             break;
+        }
         case 'favs':
             if (isFriend(id) && Array.isArray(message.items)) {
                 setLive({ favorites: { ...live.favorites, [id]: { status: 'ready', items: message.items, at: Date.now() } } });

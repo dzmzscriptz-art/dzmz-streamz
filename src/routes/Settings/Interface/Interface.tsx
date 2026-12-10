@@ -6,6 +6,7 @@ import useInterfaceOptions from './useInterfaceOptions';
 import SpotlightSettings, { type SpotlightState } from './SpotlightSettings';
 import Appearance from '../Appearance';
 import CustomTheme from './CustomTheme';
+import FriendsPrivacy from './FriendsPrivacy';
 import ProfilePicture from './ProfilePicture';
 import BackupRestore from './BackupRestore';
 import Effects from './Effects';
@@ -40,6 +41,7 @@ const Interface = ({ profile, spotlight }: Props) => {
                     <Scale {...interfaceSize} />
                 </Row>
             </Group>
+            <FriendsPrivacy />
             <CustomTheme profile={profile} />
             <DzmzExtras />
             <Effects />

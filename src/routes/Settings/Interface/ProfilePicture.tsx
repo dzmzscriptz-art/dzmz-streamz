@@ -4,8 +4,6 @@ import useToast from 'stremio/common/Toast/useToast';
 import { useCurrentProfileAvatar } from 'stremio/common/useAvatar';
 import { clearCustomAvatar, readImageFile, saveCustomAvatar, useCustomAvatar } from 'stremio/common/customAvatar';
 import { USERNAME_MAX, getUsername, setUsername, useUsername } from 'stremio/common/username';
-import { setShareFavorites, useFriendSettings } from 'stremio/common/friends';
-import { Toggle } from 'stremio/components';
 import AvatarEditor from './AvatarEditor';
 import { Group, Row, RowButton } from '../components';
 import styles from './ProfilePicture.less';
@@ -19,7 +17,6 @@ const ProfilePicture = () => {
     const [editing, setEditing] = useState<{ image: HTMLImageElement, dataUrl: string, isGif: boolean } | null>(null);
     const username = useUsername();
     const [draftName, setDraftName] = useState(() => username || getUsername());
-    const friendSettings = useFriendSettings();
     const saveName = useCallback(() => {
         const trimmed = draftName.trim();
         if (trimmed.length < 2) {
@@ -111,13 +108,6 @@ const ProfilePicture = () => {
                             onCancel={onCancel}
                         />
                 }
-            </Row>
-            <Row
-                rowId={'profileShareFavorites'}
-                label={'Friends can see my favorites and ratings'}
-                description={'When on, friends you have added can open your Favorites list with your star ratings.'}
-            >
-                <Toggle aria-label={'Share favorites with friends'} checked={friendSettings.shareFavorites} onClick={() => setShareFavorites(!friendSettings.shareFavorites)} />
             </Row>
         </Group>
     );
