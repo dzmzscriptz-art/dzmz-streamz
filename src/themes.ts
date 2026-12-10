@@ -230,7 +230,8 @@ ${NOT_IN_PLAYER}::before {
 [class*="meta-item-container-"]:is(:hover, :focus-within, .selected, .active, .hovered) [class*="poster-container-"] {
     box-shadow: 0 0 0 0.18rem var(--accent-background-color), 0 0 0.55rem 0.1rem var(--accent-background-color), 0 0 0.9rem 0.1rem color-mix(in srgb, var(--action-background-color) 70%, transparent) !important;
 }
-[class*="nav-tab-button-container-"].selected [class*="icon-"] { filter: drop-shadow(0 0 0.45rem var(--accent-background-color)); }
+[class*="nav-tab-button-container-"] { overflow: visible !important; }
+[class*="nav-tab-button-container-"].selected [class*="icon-"] { filter: drop-shadow(0 0 0.4rem var(--accent-background-color)); overflow: visible !important; }
 [class*="nav-tab-button-container-"].selected [class*="label-"] { text-shadow: 0 0 0.6rem var(--accent-background-color); overflow: visible !important; }
 [class*="play-button-container-"], [class*="action-button-container-"]:hover { box-shadow: 0 0 1.4rem var(--action-background-color); }
 h1, h2 { text-shadow: 0 0 0.9rem color-mix(in srgb, var(--accent-background-color) 55%, transparent); overflow: visible !important; }

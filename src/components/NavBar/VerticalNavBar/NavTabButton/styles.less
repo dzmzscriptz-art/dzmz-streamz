@@ -3,6 +3,8 @@
 @import (reference) '~stremio/common/screen-sizes.less';
 
 .nav-tab-button-container {
+    // the selected tab's glow must not be cut into a box
+    overflow: visible;
     display: flex;
     flex-direction: column;
     align-items: center;

@@ -582,8 +582,10 @@
     flex-direction: row;
     flex-wrap: wrap;
     gap: 0.5rem;
-    padding: 0 1.5rem 1rem 1.5rem;
-    max-height: 8.5rem;
+    // room above the chips so the selected chip's glow is not cut off at the top
+    margin-top: -0.6rem;
+    padding: 0.6rem 1.5rem 1rem 1.5rem;
+    max-height: 9.1rem;
     overflow-y: auto;
     scrollbar-width: none;
 
@@ -613,7 +615,7 @@
         &.active {
             color: var(--accent-foreground-color);
             background-color: var(--accent-background-color);
-            box-shadow: 0 0 0.8rem color-mix(in srgb, var(--accent-background-color) 60%, transparent);
+            box-shadow: 0 0 0.5rem color-mix(in srgb, var(--accent-background-color) 60%, transparent);
         }
     }
 }
