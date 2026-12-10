@@ -94,6 +94,9 @@ const ShellOpenHandler = () => {
         if (initialized && !appReadySentRef.current) {
             appReadySentRef.current = true;
             send('app-ready');
+            // Stremio removes its splash screen now: the intro can start (IntroSplash)
+            (window as any).__dzmzAppReady = true;
+            window.dispatchEvent(new Event('dzmz-app-ready'));
         }
     }, [initialized, send]);
 

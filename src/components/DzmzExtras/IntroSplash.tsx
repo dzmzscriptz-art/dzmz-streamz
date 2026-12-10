@@ -20,8 +20,20 @@ const IntroSplash = () => {
         if (!visible || started) return undefined;
         let cancelled = false;
         let launcher = true;
+        // inside Stremio the page sits behind Stremio's own splash screen until it tells
+        // Stremio it is ready; the intro waits for that, plus a moment for the splash to go
+        const inShell = Boolean((globalThis as any)?.chrome?.webview);
+        let splashGoneAt = inShell ? 0 : 1;
+        const onAppReady = () => { if (!splashGoneAt) splashGoneAt = Date.now() + 350; };
+        if ((window as any).__dzmzAppReady) onAppReady();
+        window.addEventListener('dzmz-app-ready', onAppReady);
+        const splashGone = () => splashGoneAt > 0 && Date.now() >= splashGoneAt;
         const check = async () => {
             if (cancelled) return;
+            if (inShell && !splashGone()) {
+                window.setTimeout(check, 40);
+                return;
+            }
             if (launcher) {
                 try {
                     const response = await fetch(`${window.location.origin}/dzmz/shown`, { cache: 'no-store' });
@@ -56,6 +68,7 @@ const IntroSplash = () => {
         const lastResort = window.setTimeout(() => setStarted(true), 12000);
         return () => {
             cancelled = true;
+            window.removeEventListener('dzmz-app-ready', onAppReady);
             window.clearTimeout(fallback);
             window.clearTimeout(lastResort);
             document.removeEventListener('visibilitychange', armFallback);

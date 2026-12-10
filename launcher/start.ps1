@@ -403,7 +403,7 @@ try {
             Get-Process -Name 'stremio-runtime' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
             Start-Sleep -Seconds 2
         }
-        $appArgs = @("--webui-url=$AppUrl", '--no-splash')
+        $appArgs = @("--webui-url=$AppUrl")
         if ($ours) {
             $ourIds = @($ours | ForEach-Object { [int]$_.ProcessId })
             if ((Get-WebViewCount $ourIds) -gt 0 -and (Focus-OpenApp)) {
@@ -440,20 +440,20 @@ try {
         }
 
         Log "Opening in Stremio 5: $stremio5"
-        # the window starts dark instead of white, and is only shown once the page has drawn
+        # Stremio opens the normal way, with its own splash screen inside its window: the page
+        # draws behind that splash and Stremio removes it once the page says it is ready, so
+        # there is never an empty window (the same way plain Stremio opens without a flash)
         $env:WEBVIEW2_DEFAULT_BACKGROUND_COLOR = 'FF0A0A14'
         $ReadyFile = Join-Path $env:TEMP 'dzmz-streamz-ready.txt'
         $ShownFile = Join-Path $env:TEMP 'dzmz-streamz-shown.txt'
         Remove-Item $ReadyFile, $ShownFile -Force -ErrorAction SilentlyContinue
-        Start-Process -FilePath $stremio5 -ArgumentList ($appArgs + '--start-hidden')
+        Show-Splash 'Opening DZMZ STREAMZ...'
+        Start-Process -FilePath $stremio5 -ArgumentList $appArgs
         $icon = Join-Path $LauncherDir 'DZMZ-STREAMZ.ico'
         $relaunch = "`"$env:WINDIR\System32\wscript.exe`" `"$(Join-Path $LauncherDir 'DZMZ STREAMZ.vbs')`""
-        $branded = $false
         $shown = $false
         $seen = $false
-        $showAttempts = 0
         $firstSeen = $null
-        $nextShowAttempt = Get-Date
         $deadline = (Get-Date).AddSeconds(30)
         $stuckRestarted = $false
         $hadView = $false
@@ -465,80 +465,38 @@ try {
                 $seen = $true
                 if ($null -eq $firstSeen) { $firstSeen = Get-Date }
                 $ids = [int[]]($processes | ForEach-Object { $_.Id })
-                try {
-                    if ([DzmzWindow]::Apply($ids, 'DZMZ STREAMZ', $icon, 'DZMZ.STREAMZ', $relaunch) -gt 0) { $branded = $true }
-                } catch {
-                    Log "Branding failed: $_"
+                # our name and icon on the window (kept up while it is open)
+                try { [void][DzmzWindow]::Apply($ids, 'DZMZ STREAMZ', $icon, 'DZMZ.STREAMZ', $relaunch) } catch { Log "Branding failed: $_" }
+
+                if (-not $shown -and [DzmzWindow]::IsShown($ids, 'DZMZ STREAMZ')) {
+                    $shown = $true
+                    # the window (with Stremio's splash in it) is up: our small box can go,
+                    # and the intro may start once Stremio's splash is gone
+                    Set-Content -Path $ShownFile -Value (Get-Date -Format o) -ErrorAction SilentlyContinue
+                    Close-Splash
+                    Log 'Window shown'
                 }
 
-                # Show the window once it's branded (or after 4 s regardless), and keep
-                # trying until it is really on screen - Stremio sometimes ignores the
-                # first request while it is still starting up.
-                $readyAge = if (Test-Path $ReadyFile) { ((Get-Date) - (Get-Item $ReadyFile).LastWriteTime).TotalMilliseconds } else { -1 }
                 # the page never loaded (white/stuck): start Stremio again once
-                if (-not $shown -and -not $stuckRestarted -and $readyAge -lt 0 -and (Get-Date) -gt $firstSeen.AddSeconds(25)) {
+                $readyAge = if (Test-Path $ReadyFile) { ((Get-Date) - (Get-Item $ReadyFile).LastWriteTime).TotalMilliseconds } else { -1 }
+                if (-not $stuckRestarted -and $readyAge -lt 0 -and (Get-Date) -gt $firstSeen.AddSeconds(25)) {
                     Log 'The page did not load in 25 s - starting Stremio again'
                     $stuckRestarted = $true
                     Get-Process -Name 'stremio-shell-ng', 'stremio-runtime' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
                     Start-Sleep -Seconds 1
                     Remove-Item $ReadyFile -Force -ErrorAction SilentlyContinue
-                    Start-Process -FilePath $stremio5 -ArgumentList ($appArgs + '--start-hidden')
+                    Start-Process -FilePath $stremio5 -ArgumentList $appArgs
                     $firstSeen = $null
-                    $branded = $false
                     $seen = $false
                     $deadline = (Get-Date).AddSeconds(30)
                     Start-Sleep -Milliseconds 500
                     continue
                 }
-                $pageReady = $readyAge -ge 600 -or ($stuckRestarted -and (Get-Date) -gt $firstSeen.AddSeconds(15))
-                if (-not $shown -and $pageReady -and ($branded -or (Get-Date) -gt $firstSeen.AddSeconds(4)) -and (Get-Date) -ge $nextShowAttempt) {
-                    if ($showAttempts -eq 0) {
-                        Show-Splash 'Opening DZMZ STREAMZ...'
-                        # the loading screen grows over the exact spot where the window will
-                        # appear, so the window opens underneath it, out of sight
-                        $covered = $false
-                        try {
-                            $rect = [DzmzWindow]::CoverRect($ids, 'DZMZ STREAMZ')
-                            if ($rect -and (Test-Splash)) {
-                                Set-Content -Path $SplashFile -Value "COVER`n$rect" -Encoding ASCII
-                                $covered = $true
-                                # the dark screen fades in (about 0.2 s) before the window opens under it
-                                Start-Sleep -Milliseconds 200
-                            }
-                        } catch { Log "Cover failed: $_" }
-                        Log "Loading screen covers the window: $covered"
-                    }
-                    $showAttempts++
-                    try { [void][DzmzWindow]::Show($ids, 'DZMZ STREAMZ') } catch { Log "Show failed: $_" }
-                    # only if our own way did not work: ask Stremio itself (starting it a second time
-                    # brings its window forward, but that briefly opens a second window - a flash)
-                    if ($showAttempts -ge 4 -and $showAttempts % 3 -eq 1) {
-                        Start-Process -FilePath $stremio5 -ArgumentList $appArgs
-                    }
-                    Start-Sleep -Milliseconds 400
-                    if ([DzmzWindow]::IsShown($ids, 'DZMZ STREAMZ')) {
-                        $shown = $true
-                        # let it draw under the loading screen, then start the intro and fade the
-                        # loading screen away - the intro is already playing when it is seen
-                        if ($covered) { Start-Sleep -Milliseconds 300 }
-                        Set-Content -Path $ShownFile -Value (Get-Date -Format o) -ErrorAction SilentlyContinue
-                        Start-Sleep -Milliseconds 120
-                        Reveal-Splash
-                        Log "Window shown (attempt $showAttempts)"
-                    } else {
-                        $nextShowAttempt = (Get-Date).AddMilliseconds(700)
-                        if ($showAttempts -ge 25) {
-                            $shown = $true
-                            Set-Content -Path $ShownFile -Value (Get-Date -Format o) -ErrorAction SilentlyContinue
-                            Reveal-Splash
-                            Log 'Window did not report as visible after 25 attempts'
-                        }
-                    }
-                }
+
                 # watchdog while the app is open: if its web view is closed (Task Manager,
                 # a crash), the window would stay white - start the app again by itself
                 $loops++
-                if ($shown -and $loops % 2 -eq 0) {
+                if ($shown -and $readyAge -ge 0 -and $loops % 2 -eq 0) {
                     if ((Get-WebViewCount $ids) -gt 0) { $hadView = $true; $viewMissing = 0 }
                     # only while the window is still open: closing the app also ends the web view
                     elseif ($hadView -and [DzmzWindow]::IsShown($ids, 'DZMZ STREAMZ')) { $viewMissing++ }
@@ -549,9 +507,10 @@ try {
                     }
                 }
             } elseif ($seen -or (Get-Date) -gt $deadline) {
+                if (-not $shown) { Close-Splash }
                 break
             }
-            if ($shown) { Start-Sleep -Milliseconds 1500 } else { Start-Sleep -Milliseconds 100 }
+            if ($shown -and $readyAge -ge 0) { Start-Sleep -Milliseconds 1500 } else { Start-Sleep -Milliseconds 100 }
         }
         exit 0
     }
