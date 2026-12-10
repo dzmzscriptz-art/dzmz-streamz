@@ -18,6 +18,40 @@ INSTALLING
    account. Add-ons that need a debrid service (TorBox, Real-Debrid, etc.),
    such as AIOStreams, must be set up with your own API key.
 
+SETTING UP AIOSTREAMS (streams through TorBox or another debrid service)
+-------------------------------------------------------------------------
+AIOStreams finds streams for everything you open. You set it up once with
+YOUR OWN debrid account; it then works in DZMZ STREAMZ and in Stremio on any
+device where you sign in.
+
+You need: a debrid account (TorBox, Real-Debrid, AllDebrid, Premiumize...)
+and its API key. In TorBox it is under Settings > API Key.
+
+1. In your web browser, open an AIOStreams configure page. A free public
+   one is:  https://aiostreams.elfhosted.com/stremio/configure
+2. Choose "Start setup" (or "Browse setups" to start from a ready-made one).
+3. Under Services, add your debrid service and paste your API key.
+4. Go through the other pages if you like (the defaults are fine).
+5. Open "Save & Install", choose a password, and press Create.
+   Write down the UUID and password it shows - you need them to change
+   your setup later.
+6. Press "Copy install link".
+7. In DZMZ STREAMZ, open the ADDONS tab, press "Add addon" (top of the
+   page), paste the link, and confirm Install.
+8. Open any movie: streams from AIOStreams now show in the list.
+
+To change it later: ADDONS tab > AIOStreams > Configure, then sign in with
+your UUID and password, make changes, and Save again.
+
+Keep your install link to yourself - it is tied to your debrid account.
+
+OTHER ADD-ONS
+-------------
+Any Stremio add-on works: on the add-on's website copy its install
+(manifest) link, then ADDONS > "Add addon" > paste > Install. Add-ons are
+saved to your Stremio account, so they follow you to every device.
+
+
 UPDATES
 -------
 The app checks for updates every time it opens. When there is one, a purple
