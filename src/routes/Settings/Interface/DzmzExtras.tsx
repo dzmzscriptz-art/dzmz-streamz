@@ -44,8 +44,18 @@ const DzmzExtras = () => {
                         <Toggle aria-label={'Wallpaper follows the mouse'} checked={extras.wallFollowMouse} onClick={() => setExtras({ wallFollowMouse: !extras.wallFollowMouse })} />
                     </Row>
             }
-            <Row rowId={'extrasBinge'} label={'Binge mode'} description={'Skips intros when the timing is known, and jumps to the next episode with a countdown when the credits start.'}>
+            <Row rowId={'extrasBinge'} label={'Binge mode'} description={'Skips intros and recaps, and jumps to the next episode with a countdown when the credits start.'}>
                 <Toggle aria-label={'Binge mode'} checked={extras.binge} onClick={() => setExtras({ binge: !extras.binge })} />
+            </Row>
+            <Row
+                rowId={'extrasSkipIntro'}
+                label={'Skip show intros and recaps'}
+                description={extras.binge ?
+                    'On automatically while Binge mode is on.'
+                    :
+                    'Jumps past the opening song and "previously on". Times come from Stremio and the free TheIntroDB / IntroDB databases; if a show is missing, skip the intro yourself once and later episodes of that season skip it for you. Off = a Skip button instead.'}
+            >
+                <Toggle aria-label={'Skip show intros'} checked={extras.skipIntro || extras.binge} disabled={extras.binge} onClick={() => setExtras({ skipIntro: !extras.skipIntro })} />
             </Row>
             {
                 extras.binge &&

@@ -45,7 +45,8 @@ const { default: Indicator } = require('./Indicator/Indicator');
 const { IntroOutroPopup } = require('./IntroOutroPopup');
 const { default: BingeCountdown } = require('./BingeCountdown');
 const { PlayerPartyOverlay, usePartyPlayerSync } = require('stremio/components/WatchParty');
-const { releaseFromStream } = require('stremio/common/watchParty');
+const { releaseFromStream, getParty } = require('stremio/common/watchParty');
+const { EMPTY_SEGMENTS, fetchSegments, getLearnedIntro, learnIntro } = require('stremio/common/skipSegments');
 const { useExtras } = require('stremio/common/extras');
 const { recordWatch, recordFinished } = require('stremio/common/stats');
 const { DISMISS_INTRO_TIME, MINIMUM_OUTRO_DURATION } = require('stremio/common/CONSTANTS');
@@ -752,8 +753,110 @@ const Player = () => {
         statsPendingRef.current = 0;
     }, [statsTitle]);
 
+    // ---------------- DZMZ: skip intros / recaps, find the credits ----------------
+    const skipMetaId = !isEpg && player.seriesInfo !== null ? metaItemContent?.id ?? null : null;
+    const skipSeason = player.seriesInfo?.season ?? null;
+    const skipEpisode = player.seriesInfo?.episode ?? null;
+    const skipDurationMinute = video.state.duration !== null ? Math.round(video.state.duration / 60000) : null;
+    const [dbSegments, setDbSegments] = React.useState(EMPTY_SEGMENTS);
+    React.useEffect(() => {
+        setDbSegments(EMPTY_SEGMENTS);
+        if (skipMetaId === null || skipDurationMinute === null) {
+            return;
+        }
+
+        let cancelled = false;
+        fetchSegments(skipMetaId, skipSeason, skipEpisode, video.state.duration).then((segments) => {
+            if (!cancelled) setDbSegments(segments);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [skipMetaId, skipSeason, skipEpisode, skipDurationMinute]);
+
+    const skipPlan = React.useMemo(() => {
+        const stremioIntro = player.introOutro?.intro;
+        let intro = null;
+        let introSource = null;
+        if (stremioIntro && Number.isFinite(stremioIntro.from) && Number.isFinite(stremioIntro.to) && stremioIntro.to > stremioIntro.from) {
+            intro = { start: stremioIntro.from, end: stremioIntro.to };
+            introSource = 'stremio';
+        } else if (dbSegments.intro.length > 0) {
+            intro = dbSegments.intro[0];
+            introSource = 'database';
+        } else if (skipMetaId !== null) {
+            intro = getLearnedIntro(skipMetaId, skipSeason);
+            introSource = intro ? 'learned' : null;
+        }
+        const recap = dbSegments.recap.length > 0 ? dbSegments.recap[0] : null;
+        const dbCredits = dbSegments.credits.find((segment) => video.state.duration === null || segment.start > video.state.duration * 0.6);
+        const creditsStart = outro !== null ? outro : dbCredits ? dbCredits.start : null;
+        return { intro, introSource, recap, creditsStart };
+    }, [player.introOutro, dbSegments, skipMetaId, skipSeason, outro, video.state.duration]);
+
+    const autoSkip = !isEpg && (extras.skipIntro || bingeOn);
+    const skippedRef = React.useRef({ stream: null, done: new Set() });
+    const autoSeekAtRef = React.useRef(0);
+    const [skipNotice, setSkipNotice] = React.useState(null);
+    const activeSkip = React.useMemo(() => {
+        const time = video.state.time;
+        if (time === null) return null;
+        const pieces = [['recap', skipPlan.recap], ['intro', skipPlan.intro]];
+        for (const [name, segment] of pieces) {
+            if (!segment) continue;
+            const end = segment.end ?? video.state.duration;
+            if (end !== null && time >= segment.start && time < end - 1500) return { name, end, start: segment.start };
+        }
+        return null;
+    }, [video.state.time, video.state.duration, skipPlan]);
+    React.useEffect(() => {
+        if (skippedRef.current.stream !== video.state.stream) {
+            skippedRef.current = { stream: video.state.stream, done: new Set() };
+        }
+        if (!autoSkip || activeSkip === null || skippedRef.current.done.has(activeSkip.name)) {
+            return;
+        }
+
+        skippedRef.current.done.add(activeSkip.name);
+        autoSeekAtRef.current = Date.now();
+        const from = video.state.time;
+        onSeekRequested(activeSkip.end);
+        setSkipNotice({ label: activeSkip.name === 'intro' ? 'Skipped the intro' : 'Skipped the recap', back: from, id: Date.now() });
+    }, [autoSkip, activeSkip, video.state.stream]);
+    React.useEffect(() => {
+        if (skipNotice === null) return;
+        const timeout = setTimeout(() => setSkipNotice(null), 4000);
+        return () => clearTimeout(timeout);
+    }, [skipNotice]);
+    const onSkipNow = React.useCallback(() => {
+        if (activeSkip === null) return;
+        skippedRef.current.done.add(activeSkip.name);
+        autoSeekAtRef.current = Date.now();
+        onSeekRequested(activeSkip.end);
+    }, [activeSkip, onSeekRequested]);
+    const onSkipUndo = React.useCallback(() => {
+        if (skipNotice === null) return;
+        autoSeekAtRef.current = Date.now();
+        onSeekRequested(Math.max(0, skipNotice.back - 1000));
+        setSkipNotice(null);
+    }, [skipNotice, onSeekRequested]);
+
+    // learn: when there is no intro data and you jump ahead early in an episode, later episodes of the season skip the same part
+    const lastTimeRef = React.useRef({ time: null, at: 0 });
+    React.useEffect(() => {
+        const time = video.state.time;
+        const previous = lastTimeRef.current;
+        lastTimeRef.current = { time, at: Date.now() };
+        if (time === null || previous.time === null || skipMetaId === null) return;
+        if (skipPlan.introSource === 'stremio' || skipPlan.introSource === 'database') return;
+        if (Date.now() - autoSeekAtRef.current < 4000 || getParty().status === 'connected') return;
+        const jump = time - previous.time;
+        if (jump > 15000 && jump < 240000 && previous.time < 15 * 60000 && Date.now() - previous.at < 2500) {
+            learnIntro(skipMetaId, skipSeason, previous.time, time);
+        }
+    }, [video.state.time]);
+
     // ---------------- DZMZ: binge mode ----------------
-    const bingeIntroSkippedRef = React.useRef(null);
     const bingeCancelledRef = React.useRef(null);
     const [bingeCountdown, setBingeCountdown] = React.useState(null);
     React.useEffect(() => {
@@ -764,22 +867,15 @@ const Player = () => {
             return;
         }
 
+        // intros and recaps are skipped above; here: start the next episode when the credits roll
         const time = video.state.time;
-        const intro = player.introOutro?.intro;
-        if (intro && Number.isFinite(intro.from) && Number.isFinite(intro.to) && time >= intro.from && time < intro.to - 1000 &&
-            bingeIntroSkippedRef.current !== video.state.stream) {
-            bingeIntroSkippedRef.current = video.state.stream;
-            onSeekRequested(intro.to);
-            return;
-        }
-
-        const creditsStart = outro !== null ? outro :
+        const creditsStart = skipPlan.creditsStart !== null ? skipPlan.creditsStart :
             video.state.duration !== null && video.state.duration > 60000 ? video.state.duration - 30000 : null;
         if (player.nextVideo !== null && creditsStart !== null && time >= creditsStart && bingeCountdown === null &&
             bingeCancelledRef.current !== video.state.stream) {
             setBingeCountdown(Math.max(1, extras.bingeCountdown || 5));
         }
-    }, [bingeOn, video.state.time, video.state.duration, video.state.stream, player.introOutro, player.nextVideo, outro, bingeCountdown, extras.bingeCountdown]);
+    }, [bingeOn, video.state.time, video.state.duration, video.state.stream, skipPlan, player.nextVideo, bingeCountdown, extras.bingeCountdown]);
     React.useEffect(() => {
         if (bingeCountdown === null) {
             return;
@@ -1351,7 +1447,21 @@ const Player = () => {
                     null
             }
             {
-                introOutroPopupOpen && !bingeOn ?
+                skipNotice !== null ?
+                    <div key={skipNotice.id} className={styles['dzmz-skip-notice']}>
+                        <span>⏭ {skipNotice.label}</span>
+                        <button type={'button'} onClick={onSkipUndo}>Undo</button>
+                    </div>
+                    :
+                    !autoSkip && activeSkip !== null && !introOutroPopupOpen ?
+                        <button type={'button'} className={styles['dzmz-skip-button']} onClick={onSkipNow}>
+                            ⏭ {activeSkip.name === 'intro' ? 'Skip intro' : 'Skip recap'}
+                        </button>
+                        :
+                        null
+            }
+            {
+                introOutroPopupOpen && !bingeOn && !autoSkip ?
                     <IntroOutroPopup
                         className={classnames(styles['layer'], styles['intro-outro-layer'])}
                         onClick={onIntroOutroButtonClicked}

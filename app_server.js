@@ -94,6 +94,9 @@ const handler = (req, res) => {
         return send(res, 405, 'Method not allowed');
     }
 
+    if ((req.url || '').startsWith('/dzmz/skip?')) {
+        return skipHandler(req, res);
+    }
     if ((req.url || '').startsWith('/dzmz/imdb/')) {
         return imdbHandler(req, res);
     }
@@ -413,6 +416,83 @@ const loadFromCinemeta = async (name) => {
         });
     }
     return items.slice(0, limit);
+};
+
+// ---------- intro / recap / credits times ----------
+// Asks the free community databases TheIntroDB and IntroDB (no keys needed) and answers
+// in one shape, all in milliseconds: { intro: [{start, end}], recap: [...], credits: [...] }.
+// end null = runs to the end of the video.
+const skipCache = new Map();
+const SKIP_CACHE_MS = 12 * 3600 * 1000;
+
+const getJson = async (url) => JSON.parse(await fetchText(url));
+
+const toSegments = (list) => (Array.isArray(list) ? list : [])
+    .map((entry) => ({
+        start: typeof entry.start_ms === 'number' ? entry.start_ms : 0,
+        end: typeof entry.end_ms === 'number' ? entry.end_ms : null,
+    }))
+    .filter((entry) => entry.end === null || entry.end > entry.start);
+
+const fromIntroDbApp = (body) => {
+    const pick = (value) => {
+        if (!value || typeof value !== 'object') return [];
+        const start = typeof value.start_sec === 'number' ? value.start_sec * 1000 : (typeof value.start_ms === 'number' ? value.start_ms : null);
+        const end = typeof value.end_sec === 'number' ? value.end_sec * 1000 : (typeof value.end_ms === 'number' ? value.end_ms : null);
+        return start !== null && end !== null && end > start ? [{ start, end }] : [];
+    };
+    return {
+        intro: pick(body && (body.intro || body)),
+        recap: pick(body && body.recap),
+        credits: pick(body && (body.outro || body.credits)),
+    };
+};
+
+const skipHandler = async (req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    const imdb = url.searchParams.get('imdb') || '';
+    const season = Number(url.searchParams.get('season'));
+    const episode = Number(url.searchParams.get('episode'));
+    const duration = Number(url.searchParams.get('duration'));
+    const json = (status, body) => send(res, status, JSON.stringify(body), { 'content-type': 'application/json' });
+    if (!/^tt\d{5,9}$/.test(imdb)) return json(400, { error: 'imdb id needed' });
+    const isEpisode = Number.isInteger(season) && Number.isInteger(episode) && season >= 0 && episode >= 0 && url.searchParams.has('season');
+    const key = `${imdb}:${isEpisode ? `${season}:${episode}` : 'movie'}:${Math.round((duration || 0) / 60000)}`;
+    const cached = skipCache.get(key);
+    if (cached && Date.now() - cached.at < SKIP_CACHE_MS) return json(200, cached.body);
+
+    const result = { intro: [], recap: [], credits: [], source: null };
+    try {
+        const query = new URLSearchParams({ imdb_id: imdb });
+        if (isEpisode) {
+            query.set('season', String(season));
+            query.set('episode', String(episode));
+        }
+        if (duration > 300000) query.set('duration_ms', String(Math.round(duration)));
+        const body = await getJson(`https://api.theintrodb.org/v4/media?${query}`);
+        result.intro = toSegments(body.intro);
+        result.recap = toSegments(body.recap);
+        result.credits = toSegments(body.credits);
+        if (result.intro.length + result.recap.length + result.credits.length > 0) result.source = 'TheIntroDB';
+    } catch (_) {
+        // not in TheIntroDB (or unreachable)
+    }
+    if (result.intro.length === 0 && isEpisode) {
+        try {
+            const body = await getJson(`https://api.introdb.app/segments?imdb_id=${imdb}&season=${season}&episode=${episode}`);
+            const other = fromIntroDbApp(body);
+            if (other.intro.length > 0) {
+                result.intro = other.intro;
+                if (result.recap.length === 0) result.recap = other.recap;
+                if (result.credits.length === 0) result.credits = other.credits;
+                result.source = result.source ? `${result.source} + IntroDB` : 'IntroDB';
+            }
+        } catch (_) {
+            // not in IntroDB either
+        }
+    }
+    skipCache.set(key, { at: Date.now(), body: result });
+    return json(200, result);
 };
 
 const imdbHandler = async (req, res) => {

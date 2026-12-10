@@ -177,3 +177,59 @@ html:not(.active-slider-within) {
         }
     }
 }
+
+// ---------------- DZMZ: skip intro / recap ----------------
+@keyframes dzmz-skip-in {
+    from { opacity: 0; transform: translateY(0.6rem); }
+    to { opacity: 1; transform: none; }
+}
+
+.dzmz-skip-button,
+.dzmz-skip-notice {
+    position: absolute;
+    left: calc(3rem + var(--safe-area-inset-left, 0px));
+    bottom: calc(8rem + var(--safe-area-inset-bottom, 0px));
+    z-index: 50;
+    animation: dzmz-skip-in 0.25s ease;
+    overflow: visible;
+}
+
+.dzmz-skip-button {
+    padding: 0.9rem 1.6rem;
+    border: 2px solid rgba(255, 255, 255, 0.85);
+    border-radius: 0.6rem;
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: #fff;
+    cursor: pointer;
+    background: rgba(10, 10, 20, 0.65);
+    backdrop-filter: blur(6px);
+
+    &:hover {
+        color: #000;
+        background: #fff;
+    }
+}
+
+.dzmz-skip-notice {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.7rem 0.8rem 0.7rem 1.2rem;
+    border-radius: 0.8rem;
+    font-weight: 700;
+    color: #fff;
+    background: rgba(10, 10, 20, 0.75);
+    backdrop-filter: blur(6px);
+    box-shadow: 0 0 0 1px var(--accent-background-color);
+
+    button {
+        padding: 0.4rem 0.9rem;
+        border: none;
+        border-radius: 0.5rem;
+        font-weight: 800;
+        cursor: pointer;
+        color: var(--accent-foreground-color, #000);
+        background: var(--accent-background-color);
+    }
+}

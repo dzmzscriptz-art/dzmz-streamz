@@ -21,6 +21,7 @@ export type Extras = {
     wallFollowMouse: boolean,
     binge: boolean,
     bingeCountdown: number,
+    skipIntro: boolean,
 };
 
 const store = createLocalStore<Extras>('dzmz-extras', {
@@ -31,6 +32,7 @@ const store = createLocalStore<Extras>('dzmz-extras', {
     wallFollowMouse: true,
     binge: false,
     bingeCountdown: 5,
+    skipIntro: false,
 });
 
 export const getExtras = store.get;
