@@ -276,8 +276,28 @@ try {
         }
         $appArgs = @("--webui-url=$AppUrl", '--no-splash')
         if ($ours) {
-            # already open: Stremio just brings that window forward
-            Start-Process -FilePath $stremio5 -ArgumentList $appArgs
+            # already running (closing the window keeps it in the background): bring the same
+            # window back, drawn while hidden and revealed in one step - no second Stremio
+            # (starting it again opens a brief second window, which flashes)
+            $broughtBack = $false
+            try {
+                Add-Type -TypeDefinition (Get-Content (Join-Path $LauncherDir 'brand-window.cs') -Raw) -Language CSharp
+                $ids = [int[]]($ours | ForEach-Object { [int]$_.ProcessId })
+                Show-Splash 'Opening DZMZ STREAMZ...'
+                if ([DzmzWindow]::Show($ids, 'DZMZ STREAMZ') -gt 0) {
+                    Start-Sleep -Milliseconds 300
+                    $broughtBack = [DzmzWindow]::IsShown($ids, 'DZMZ STREAMZ')
+                }
+            } catch {
+                Log "Bringing the window back failed: $_"
+            }
+            Close-Splash
+            if (-not $broughtBack) {
+                Log 'Falling back to starting Stremio again'
+                Start-Process -FilePath $stremio5 -ArgumentList $appArgs
+            } else {
+                Log 'Window brought back'
+            }
             exit 0
         }
 
