@@ -29,6 +29,8 @@ $form.StartPosition = 'CenterScreen'
 $form.Size = New-Object System.Drawing.Size(440, 150)
 $form.BackColor = [System.Drawing.Color]::FromArgb(255, 12, 10, 24)
 $form.TopMost = $true
+# invisible until it has drawn itself (no white flash)
+$form.Opacity = 0
 $form.ShowInTaskbar = $true
 $form.Text = 'DZMZ STREAMZ'
 $iconPath = Join-Path $PSScriptRoot 'DZMZ-STREAMZ.ico'
@@ -97,6 +99,11 @@ $timer.Add_Tick({
     if ($text -and $status.Text -ne $text) { $status.Text = $text }
 })
 $timer.Start()
+
+$form.Add_Shown({
+    $form.Refresh()
+    $form.Opacity = 1
+})
 
 [void]$form.ShowDialog()
 try { if ((Get-Content $PidFile -Raw).Trim() -eq "$PID") { Remove-Item $PidFile -Force } } catch { }

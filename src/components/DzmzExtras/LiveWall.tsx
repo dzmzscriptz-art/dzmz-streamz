@@ -21,7 +21,7 @@ const readCached = (): Title[] => {
     return [];
 };
 
-const NEEDS_POSTERS: WallStyle[] = ['wall', 'flat', 'carousel', 'rain', 'backdrops'];
+const NEEDS_POSTERS: WallStyle[] = ['wall', 'flat', 'rain'];
 
 const useTitles = (enabled: boolean) => {
     const [titles, setTitles] = useState<Title[]>(readCached);
@@ -109,34 +109,6 @@ const PosterWall = ({ titles, flat, follow }: { titles: Title[], flat: boolean, 
     );
 };
 
-// ---------- spinning 3D carousel ----------
-
-const Carousel = ({ titles, follow }: { titles: Title[], follow: boolean }) => {
-    const stageRef = useRef<HTMLDivElement>(null);
-    useMouseLean(follow, (x, y) => {
-        stageRef.current?.style.setProperty('--carousel-tilt', `${-8 - y * 14}deg`);
-        stageRef.current?.style.setProperty('--carousel-shift', `${x * 60}px`);
-    });
-    const ring = titles.slice(0, 18);
-    const step = 360 / ring.length;
-    return (
-        <div ref={stageRef} className={styles['carousel-stage']}>
-            <div className={styles['carousel-ring']}>
-                {ring.map((title, index) => (
-                    <img
-                        key={title.id}
-                        className={styles['carousel-item']}
-                        src={title.poster}
-                        alt={''}
-                        draggable={false}
-                        style={{ transform: `rotateY(${index * step}deg) translateZ(var(--carousel-radius))` }}
-                    />
-                ))}
-            </div>
-        </div>
-    );
-};
-
 // ---------- posters falling past at different depths ----------
 
 const Rain = ({ titles, follow }: { titles: Title[], follow: boolean }) => {
@@ -180,135 +152,9 @@ const Rain = ({ titles, follow }: { titles: Title[], follow: boolean }) => {
     );
 };
 
-// ---------- big movie scenes slowly panning and fading ----------
-
-const Backdrops = ({ titles, follow }: { titles: Title[], follow: boolean }) => {
-    const [index, setIndex] = useState(0);
-    const layerRef = useRef<HTMLDivElement>(null);
-    useMouseLean(follow, (x, y) => {
-        layerRef.current?.style.setProperty('--pan-x', `${-x * 30}px`);
-        layerRef.current?.style.setProperty('--pan-y', `${-y * 20}px`);
-    });
-    useEffect(() => {
-        const timer = window.setInterval(() => setIndex((value) => value + 1), 9000);
-        return () => window.clearInterval(timer);
-    }, []);
-    const shown = [index - 1, index].filter((value) => value >= 0);
-    return (
-        <div ref={layerRef} className={styles['backdrops']}>
-            {shown.map((value) => {
-                const title = titles[value % titles.length];
-                return (
-                    <div
-                        key={value}
-                        className={`${styles['backdrop']} ${value === index ? styles['in'] : styles['out']} ${value % 2 ? styles['alt'] : ''}`}
-                        style={{ backgroundImage: `url("https://images.metahub.space/background/medium/${title.id}/img"), url("${title.poster}")` }}
-                    />
-                );
-            })}
-        </div>
-    );
-};
-
-// ---------- warp-speed stars in the theme colors ----------
-
-const Starfield = ({ follow }: { follow: boolean }) => {
-    const canvasRef = useRef<HTMLCanvasElement>(null);
-    const lean = useRef({ x: 0, y: 0 });
-    useMouseLean(follow, (x, y) => {
-        lean.current = { x, y };
-    });
-    useEffect(() => {
-        const canvas = canvasRef.current;
-        const context = canvas?.getContext('2d');
-        if (!canvas || !context) return undefined;
-        const styleOf = getComputedStyle(document.documentElement);
-        const colors = [
-            styleOf.getPropertyValue('--accent-background-color').trim() || '#7df9ff',
-            styleOf.getPropertyValue('--action-background-color').trim() || '#b388ff',
-            '#ffffff',
-        ];
-        const stars = Array.from({ length: 420 }, () => ({
-            x: (Math.random() - 0.5) * 2,
-            y: (Math.random() - 0.5) * 2,
-            z: Math.random(),
-            color: colors[Math.floor(Math.random() * colors.length)],
-        }));
-        let frame = 0;
-        let width = 0;
-        let height = 0;
-        const resize = () => {
-            width = canvas.width = canvas.clientWidth * (window.devicePixelRatio || 1);
-            height = canvas.height = canvas.clientHeight * (window.devicePixelRatio || 1);
-        };
-        resize();
-        window.addEventListener('resize', resize);
-        const draw = () => {
-            frame = requestAnimationFrame(draw);
-            if (document.hidden) return;
-            context.clearRect(0, 0, width, height);
-            const centerX = width / 2 - lean.current.x * width * 0.5;
-            const centerY = height / 2 - lean.current.y * height * 0.5;
-            const scale = Math.max(width, height) * 0.5;
-            stars.forEach((star) => {
-                const previousZ = star.z;
-                star.z -= 0.0032;
-                if (star.z <= 0.02) {
-                    star.x = (Math.random() - 0.5) * 2;
-                    star.y = (Math.random() - 0.5) * 2;
-                    star.z = 1;
-                    return;
-                }
-                const x = centerX + (star.x / star.z) * scale;
-                const y = centerY + (star.y / star.z) * scale;
-                // a short streak behind each star
-                const tailZ = Math.min(1, previousZ + 0.035);
-                const fromX = centerX + (star.x / tailZ) * scale;
-                const fromY = centerY + (star.y / tailZ) * scale;
-                if (x < 0 || x > width || y < 0 || y > height) {
-                    star.z = 1;
-                    return;
-                }
-                context.strokeStyle = star.color;
-                context.globalAlpha = Math.min(1, (1 - star.z) * 1.4);
-                context.lineWidth = (1 - star.z) * 2.6 + 0.3;
-                context.beginPath();
-                context.moveTo(fromX, fromY);
-                context.lineTo(x, y);
-                context.stroke();
-            });
-            context.globalAlpha = 1;
-        };
-        frame = requestAnimationFrame(draw);
-        return () => {
-            cancelAnimationFrame(frame);
-            window.removeEventListener('resize', resize);
-        };
-    }, []);
-    return <canvas ref={canvasRef} className={styles['starfield']} />;
-};
-
-// ---------- soft moving light in the theme colors ----------
-
-const Aurora = ({ follow }: { follow: boolean }) => {
-    const layerRef = useRef<HTMLDivElement>(null);
-    useMouseLean(follow, (x, y) => {
-        layerRef.current?.style.setProperty('--aurora-x', `${x * 120}px`);
-        layerRef.current?.style.setProperty('--aurora-y', `${y * 80}px`);
-    });
-    return (
-        <div ref={layerRef} className={styles['aurora']}>
-            <div className={`${styles['aurora-blob']} ${styles['one']}`} />
-            <div className={`${styles['aurora-blob']} ${styles['two']}`} />
-            <div className={`${styles['aurora-blob']} ${styles['three']}`} />
-            <div className={styles['aurora-grain']} />
-        </div>
-    );
-};
-
 const LiveWall = () => {
     const extras = useExtras();
-    const style: WallStyle = extras.wallStyle;
+    const style: WallStyle = (['wall', 'flat', 'rain'] as string[]).includes(extras.wallStyle) ? extras.wallStyle : 'wall';
     const titles = useTitles(extras.liveWall && NEEDS_POSTERS.includes(style));
     const follow = extras.wallFollowMouse;
 
@@ -319,11 +165,7 @@ const LiveWall = () => {
         <div className={`${styles['wall']} ${styles[`wall-${style}`] ?? ''}`} aria-hidden={'true'}>
             {style === 'wall' ? <PosterWall titles={titles} flat={false} follow={follow} /> : null}
             {style === 'flat' ? <PosterWall titles={titles} flat={true} follow={follow} /> : null}
-            {style === 'carousel' ? <Carousel titles={titles} follow={follow} /> : null}
             {style === 'rain' ? <Rain titles={titles} follow={follow} /> : null}
-            {style === 'backdrops' ? <Backdrops titles={titles} follow={follow} /> : null}
-            {style === 'starfield' ? <Starfield follow={follow} /> : null}
-            {style === 'aurora' ? <Aurora follow={follow} /> : null}
             <div className={styles['wall-shade']} />
         </div>
     );

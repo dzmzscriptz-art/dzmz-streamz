@@ -49,6 +49,10 @@ function Test-Splash {
 function Show-Splash($text) {
     try {
         Set-Content -Path $SplashFile -Value $text -Encoding ASCII
+        # the desktop icon opens the box itself; give it a moment to appear before opening another
+        if (-not $script:SplashOn -and -not (Test-Splash)) {
+            for ($i = 0; $i -lt 15 -and -not (Test-Splash); $i++) { Start-Sleep -Milliseconds 100 }
+        }
         if (-not $script:SplashOn -and -not (Test-Splash)) {
             Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', "`"$(Join-Path $LauncherDir 'splash.ps1')`"", '-StatusFile', "`"$SplashFile`"")
         }
