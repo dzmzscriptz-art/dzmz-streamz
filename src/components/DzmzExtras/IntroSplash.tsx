@@ -42,7 +42,7 @@ const IntroSplash = () => {
                 if (!cancelled) setStarted(true);
                 return;
             }
-            window.setTimeout(check, 120);
+            window.setTimeout(check, 40);
         };
         check();
         // never wait long: if no signal comes (an older launcher, or opened another way),

@@ -381,7 +381,7 @@ try {
                 if (-not $shown -and $pageReady -and ($branded -or (Get-Date) -gt $firstSeen.AddSeconds(4)) -and (Get-Date) -ge $nextShowAttempt) {
                     if ($showAttempts -eq 0) { Show-Splash 'Opening DZMZ STREAMZ...' }
                     $showAttempts++
-                    try { [void][DzmzWindow]::Show($ids, 'DZMZ STREAMZ') } catch { Log "Show failed: $_" }
+                    try { [DzmzWindow]::ShownFile = $ShownFile; [void][DzmzWindow]::Show($ids, 'DZMZ STREAMZ') } catch { Log "Show failed: $_" }
                     # only if our own way did not work: ask Stremio itself (starting it a second time
                     # brings its window forward, but that briefly opens a second window - a flash)
                     if ($showAttempts -ge 4 -and $showAttempts % 3 -eq 1) {

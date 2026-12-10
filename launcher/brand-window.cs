@@ -116,6 +116,15 @@ public static class DzmzWindow
     }
 
     // Puts the main window on screen and in front.
+    // written just before the window fades in, so the page starts its intro right then
+    public static string ShownFile = null;
+
+    static void SignalShown()
+    {
+        if (string.IsNullOrEmpty(ShownFile)) return;
+        try { System.IO.File.WriteAllText(ShownFile, DateTime.Now.ToString("o")); } catch { }
+    }
+
     public static int Show(int[] processIds, string title)
     {
         int shown = 0;
@@ -133,7 +142,11 @@ public static class DzmzWindow
                 if (SetLayeredWindowAttributes(hwnd, 0, 0, 2)) // LWA_ALPHA, fully see-through
                 {
                     ShowWindow(hwnd, IsZoomed(hwnd) ? 3 : 5);
-                    System.Threading.Thread.Sleep(900);
+                    System.Threading.Thread.Sleep(750);
+                    // the intro starts now (the page checks every 40 ms), so the window fades in
+                    // on the first frames of the logo animation instead of a plain dark screen
+                    SignalShown();
+                    System.Threading.Thread.Sleep(150);
                     for (int a = 32; a < 255; a += 32)
                     {
                         SetLayeredWindowAttributes(hwnd, 0, (byte)a, 2);
@@ -148,6 +161,8 @@ public static class DzmzWindow
                     DwmSetWindowAttribute(hwnd, 13, ref on, 4);  // DWMWA_CLOAK
                     ShowWindow(hwnd, IsZoomed(hwnd) ? 3 : 5);
                     System.Threading.Thread.Sleep(700);
+                    SignalShown();
+                    System.Threading.Thread.Sleep(100);
                     DwmSetWindowAttribute(hwnd, 13, ref off, 4); // reveal
                 }
             }
