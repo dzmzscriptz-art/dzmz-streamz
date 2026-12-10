@@ -339,11 +339,11 @@ $timer.Add_Tick({
             # a bigger card, so it also covers Stremio's own logo in the middle of the window
             if (-not $script:centered) {
                 $script:centered = $true
+                Set-UpdateMode $false
                 $form.Size = New-Object System.Drawing.Size(520, 320)
                 $title.SetBounds(0, 104, 520, 42)
                 $status.SetBounds(0, 152, 520, 28)
                 $bar.SetBounds(80, 196, 360, 10)
-                Set-UpdateMode $false
                 $form.Invalidate()
             }
             $form.Location = New-Object System.Drawing.Point(($r[0] + [int](($r[2] - $form.Width) / 2)), ($r[1] + [int](($r[3] - $form.Height) / 2)))
