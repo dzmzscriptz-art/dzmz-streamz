@@ -19,6 +19,10 @@ $UpdateSource = Join-Path $LauncherDir 'update-source.txt'
 $GithubStamp = Join-Path $LauncherDir '.github-version'
 
 $env:PATH = "$env:APPDATA\npm;$env:ProgramFiles\nodejs;$env:PATH"
+# PowerShell 5's download/unzip progress bars make them many times slower
+$ProgressPreference = 'SilentlyContinue'
+$SplashFile = Join-Path $env:TEMP 'dzmz-streamz-splash.txt'
+$script:SplashOn = $false
 
 # Stremio's streaming server only answers web pages from Stremio's own web
 # addresses. NO_CORS is the server's own switch to answer any page, so it also
@@ -31,7 +35,27 @@ function Log($message) {
     try { Add-Content -Path $LogFile -Value $line } catch { }
 }
 
+# small status window, so a click on the icon always shows something right away
+function Show-Splash($text) {
+    try {
+        Set-Content -Path $SplashFile -Value $text -Encoding ASCII
+        if (-not $script:SplashOn) {
+            Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', "`"$(Join-Path $LauncherDir 'splash.ps1')`"", '-StatusFile', "`"$SplashFile`"", '-ParentPid', $PID)
+            $script:SplashOn = $true
+        }
+    } catch {
+        Log "Splash failed: $_"
+    }
+}
+
+function Close-Splash {
+    if (-not $script:SplashOn) { return }
+    try { Set-Content -Path $SplashFile -Value 'CLOSE' -Encoding ASCII } catch { }
+    $script:SplashOn = $false
+}
+
 function Popup($message, $icon = 48) {
+    Close-Splash
     $shell = New-Object -ComObject WScript.Shell
     [void]$shell.Popup($message, 0, 'DZMZ STREAMZ', $icon)
 }
@@ -91,12 +115,15 @@ function Update-FromGithub {
         return $false
     }
     Log "GitHub: downloading $line@$branch ($($sha.Substring(0, 7)))"
+    Show-Splash 'Downloading update...'
     $temp = Join-Path $env:TEMP "dzmz-update-$([guid]::NewGuid().ToString('N'))"
     New-Item -ItemType Directory -Path $temp | Out-Null
     try {
         $zip = Join-Path $temp 'update.zip'
         Invoke-WebRequest -Uri "https://codeload.github.com/$line/zip/$sha" -OutFile $zip -Headers @{ 'User-Agent' = 'DZMZ-STREAMZ' } -UseBasicParsing -TimeoutSec 300
-        Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $temp 'x') -Force
+        Show-Splash 'Installing update...'
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, (Join-Path $temp 'x'))
         $top = Get-ChildItem (Join-Path $temp 'x') -Directory | Select-Object -First 1
         if (-not $top) { throw 'the download was empty' }
         # the repo may hold the app at its root or inside stremio-web-development\
@@ -146,7 +173,9 @@ try {
 
     # ---------- 1. updates ----------
     $needsBuild = $false
+    Show-Splash 'Checking for updates...'
     if (Update-FromGithub) { $needsBuild = $true }
+    Show-Splash 'Starting...'
     # oldest download first, so the newest update always wins
     $updates = Get-ChildItem -Path $RootDir -Filter 'stremio-update*.zip' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime
     foreach ($update in $updates) {
@@ -169,6 +198,8 @@ try {
         # restart Stremio after an update so it picks up the new settings
         Get-Process -Name 'stremio-shell-ng', 'stremio-runtime' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
         Log 'Building app'
+        # the build window shows its own progress
+        Close-Splash
         $steps = 'call pnpm install'
         $steps += ' && echo. && echo Building the app - this takes a few minutes the first time... && call pnpm build'
         $command = "title Updating DZMZ STREAMZ && color 0D && cd /d `"$ProjectDir`" && echo. && echo   DZMZ STREAMZ is updating. This window closes by itself. && echo. && $steps"
@@ -181,6 +212,7 @@ try {
         }
         Set-Content -Path $BuildStamp -Value (Get-Date -Format o)
         Log 'Build finished'
+        Show-Splash 'Opening DZMZ STREAMZ...'
     }
 
     # ---------- 3. app server ----------
@@ -290,11 +322,13 @@ try {
                     Start-Sleep -Milliseconds 400
                     if ([DzmzWindow]::IsShown($ids, 'DZMZ STREAMZ')) {
                         $shown = $true
+                        Close-Splash
                         Log "Window shown (attempt $showAttempts)"
                     } else {
                         $nextShowAttempt = (Get-Date).AddMilliseconds(700)
                         if ($showAttempts -ge 25) {
                             $shown = $true
+                            Close-Splash
                             Log 'Window did not report as visible after 25 attempts'
                         }
                     }
