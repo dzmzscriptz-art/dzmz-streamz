@@ -47,13 +47,6 @@ const DzmzExtras = () => {
             <Row rowId={'extrasBinge'} label={'Binge mode'} description={'Jumps to the next episode with a countdown when the credits start.'}>
                 <Toggle aria-label={'Binge mode'} checked={extras.binge} onClick={() => setExtras({ binge: !extras.binge })} />
             </Row>
-            <Row
-                rowId={'extrasSkipIntro'}
-                label={'Skip show intros and recaps'}
-                description={'Jumps past the opening song and "previously on" by itself. Off = a Skip button shows instead. Works with or without Binge mode.'}
-            >
-                <Toggle aria-label={'Skip show intros'} checked={extras.skipIntro} onClick={() => setExtras({ skipIntro: !extras.skipIntro })} />
-            </Row>
             {
                 extras.binge &&
                     <Row rowId={'extrasBingeCountdown'} label={'Next-episode countdown'} control={'wide'}>
@@ -64,6 +57,16 @@ const DzmzExtras = () => {
                             value={String(extras.bingeCountdown)}
                             onSelect={(value: string) => setExtras({ bingeCountdown: Number(value) })}
                         />
+                    </Row>
+            }
+            {
+                extras.binge &&
+                    <Row
+                        rowId={'extrasSkipIntro'}
+                        label={'Skip show intros and recaps'}
+                        description={'Part of Binge mode: jumps past the opening song and "previously on" by itself. Off = a Skip button shows instead.'}
+                    >
+                        <Toggle aria-label={'Skip show intros'} checked={extras.skipIntro} onClick={() => setExtras({ skipIntro: !extras.skipIntro })} />
                     </Row>
             }
         </Group>

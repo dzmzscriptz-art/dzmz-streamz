@@ -794,7 +794,8 @@ const Player = () => {
         return { intro, introSource, recap, creditsStart };
     }, [player.introOutro, dbSegments, skipMetaId, skipSeason, outro, video.state.duration]);
 
-    const autoSkip = !isEpg && extras.skipIntro;
+    // intro skipping is part of binge mode: only when binge mode is on and this switch too
+    const autoSkip = bingeOn && extras.skipIntro;
     const autoSeekAtRef = React.useRef(0);
     // jump straight there (not through the keyboard-seek preview, which can drop a jump while the video settles)
     const jumpTo = React.useCallback((time) => {

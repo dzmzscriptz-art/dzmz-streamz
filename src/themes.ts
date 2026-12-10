@@ -231,9 +231,10 @@ ${NOT_IN_PLAYER}::before {
     box-shadow: 0 0 0 0.18rem var(--accent-background-color), 0 0 1.2rem 0.15rem var(--accent-background-color), 0 0 2.8rem 0.3rem var(--action-background-color) !important;
 }
 [class*="nav-tab-button-container-"].selected [class*="icon-"] { filter: drop-shadow(0 0 0.45rem var(--accent-background-color)); }
-[class*="nav-tab-button-container-"].selected [class*="label-"] { text-shadow: 0 0 0.6rem var(--accent-background-color); }
+[class*="nav-tab-button-container-"].selected [class*="label-"] { text-shadow: 0 0 0.6rem var(--accent-background-color); overflow: visible !important; }
 [class*="play-button-container-"], [class*="action-button-container-"]:hover { box-shadow: 0 0 1.4rem var(--action-background-color); }
-h1, h2 { text-shadow: 0 0 0.9rem color-mix(in srgb, var(--accent-background-color) 55%, transparent); }
+h1, h2 { text-shadow: 0 0 0.9rem color-mix(in srgb, var(--accent-background-color) 55%, transparent); overflow: visible !important; }
+:is(div, header, section):has(> h1, > h2):not([class*="scroll"]):not([class*="content"]) { overflow: visible; }
 ::selection { background: var(--accent-background-color); color: var(--accent-foreground-color); }
 ::-webkit-scrollbar-thumb { background-color: var(--accent-background-color) !important; box-shadow: 0 0 0.5rem var(--accent-background-color); }
 `,
