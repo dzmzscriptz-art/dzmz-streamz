@@ -19,6 +19,7 @@ const { default: Swipe } = require('./Swipe');
 const { default: YourSwipes } = require('./YourSwipes');
 const { default: Wheel } = require('./Wheel');
 const { default: Stats } = require('./Stats');
+const { default: Party } = require('./Party');
 
 module.exports = {
     Addons,
@@ -40,4 +41,5 @@ module.exports = {
     YourSwipes,
     Wheel,
     Stats,
+    Party,
 };

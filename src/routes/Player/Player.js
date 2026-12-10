@@ -44,6 +44,7 @@ const Video = require('./Video');
 const { default: Indicator } = require('./Indicator/Indicator');
 const { IntroOutroPopup } = require('./IntroOutroPopup');
 const { default: BingeCountdown } = require('./BingeCountdown');
+const { PlayerPartyOverlay, usePartyPlayerSync } = require('stremio/components/WatchParty');
 const { useExtras } = require('stremio/common/extras');
 const { recordWatch, recordFinished } = require('stremio/common/stats');
 const { DISMISS_INTRO_TIME, MINIMUM_OUTRO_DURATION } = require('stremio/common/CONSTANTS');
@@ -693,6 +694,21 @@ const Player = () => {
     }, [player.nextVideo, player.seriesInfo, video.state.time, video.state.duration, player.introOutro, outro, settings.bingeWatching, nextVideoPopupDismissed, openIntroOutroPopup, closeIntroOutroPopup]);
 
     // ---------------- DZMZ: watch stats ----------------
+    // watch party: share and follow play/pause/seeking (only the title and position are shared, never the stream)
+    const partyWatching = React.useMemo(() => {
+        if (metaItemContent === null || isEpg) {
+            return null;
+        }
+
+        return {
+            type: metaItemContent.type,
+            id: metaItemContent.id,
+            videoId: typeof videoId === 'string' ? videoId : null,
+            title: typeof player.title === 'string' && player.title.length > 0 ? player.title : metaItemContent.name,
+            poster: metaItemContent.poster ?? null,
+        };
+    }, [metaItemContent, isEpg, videoId, player.title]);
+    usePartyPlayerSync(video, partyWatching);
     const statsTitle = React.useMemo(() => {
         if (metaItemContent === null || isEpg) {
             return null;
@@ -1319,6 +1335,7 @@ const Player = () => {
                     :
                     null
             }
+            <PlayerPartyOverlay controlsHidden={overlayHidden} />
             {
                 bingeOn && bingeCountdown !== null ?
                     <BingeCountdown

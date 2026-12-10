@@ -1,0 +1,368 @@
+// DZMZ STREAMZ watch party.
+// Everyone connects to the host's player directly (WebRTC). The free public PeerJS
+// service only introduces the players to each other. Only play/pause/time, chat and
+// reactions are shared: every person streams from their own add-ons, so nobody's
+// stream links or debrid keys ever leave their PC.
+
+import { useSyncExternalStore } from 'react';
+import { createLocalStore } from './localStore';
+
+const ID_PREFIX = 'dzmz-streamz-party-';
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const MAX_MESSAGES = 150;
+
+export type PartyMember = { id: string, name: string, host: boolean };
+export type PartyMessage = { id: string, name: string, text: string, at: number, system?: boolean };
+export type NowWatching = { type: string, id: string, videoId: string | null, title: string, poster: string | null, by: string };
+export type Playback = { videoKey: string, paused: boolean, time: number, by: string };
+export type Reaction = { id: string, emoji: string, name: string };
+
+export type PartyState = {
+    status: 'idle' | 'connecting' | 'connected' | 'error',
+    role: 'host' | 'guest' | null,
+    code: string | null,
+    error: string | null,
+    members: PartyMember[],
+    messages: PartyMessage[],
+    nowWatching: NowWatching | null,
+    unread: number,
+};
+
+type Wire =
+    | { t: 'hello', name: string }
+    | { t: 'members', members: PartyMember[] }
+    | { t: 'chat', message: PartyMessage }
+    | { t: 'react', reaction: Reaction }
+    | { t: 'watch', now: NowWatching }
+    | { t: 'play', playback: Playback, heartbeat?: boolean }
+    | { t: 'sync-req', videoKey: string };
+
+const INITIAL: PartyState = { status: 'idle', role: null, code: null, error: null, members: [], messages: [], nowWatching: null, unread: 0 };
+
+let state: PartyState = INITIAL;
+const listeners = new Set<() => void>();
+const setState = (patch: Partial<PartyState>) => {
+    state = { ...state, ...patch };
+    listeners.forEach((listener) => listener());
+};
+const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => {
+        listeners.delete(listener);
+    };
+};
+export const getParty = () => state;
+export const useParty = () => useSyncExternalStore(subscribe, getParty, getParty);
+
+// the name others see; remembered on this PC
+const nameStore = createLocalStore<string>('dzmz-party-name', '');
+export const usePartyName = nameStore.use;
+export const setPartyName = (name: string) => nameStore.set(name.slice(0, 24));
+
+// player and screen effects listen here
+const playbackListeners = new Set<(playback: Playback, heartbeat: boolean) => void>();
+const reactionListeners = new Set<(reaction: Reaction) => void>();
+const syncRequestListeners = new Set<(videoKey: string) => void>();
+export const onPartyPlayback = (listener: (playback: Playback, heartbeat: boolean) => void) => {
+    playbackListeners.add(listener);
+    return () => {
+        playbackListeners.delete(listener);
+    };
+};
+export const onPartyReaction = (listener: (reaction: Reaction) => void) => {
+    reactionListeners.add(listener);
+    return () => {
+        reactionListeners.delete(listener);
+    };
+};
+export const onPartySyncRequest = (listener: (videoKey: string) => void) => {
+    syncRequestListeners.add(listener);
+    return () => {
+        syncRequestListeners.delete(listener);
+    };
+};
+
+// chat is "read" while the Party tab or the player chat is open
+let chatVisible = 0;
+export const markChatVisible = () => {
+    chatVisible += 1;
+    if (state.unread > 0) setState({ unread: 0 });
+    return () => {
+        chatVisible = Math.max(0, chatVisible - 1);
+    };
+};
+
+let peer: any = null;
+let hostConnection: any = null;
+const guests = new Map<string, { connection: any, name: string }>();
+
+const uid = () => Math.random().toString(36).slice(2, 10);
+const myName = () => nameStore.get().trim() || 'Guest';
+const makeCode = () => Array.from({ length: 5 }, () => CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)]).join('');
+export const normalizeCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+
+const addMessage = (message: PartyMessage) => {
+    const messages = state.messages.concat(message).slice(-MAX_MESSAGES);
+    setState({ messages, unread: chatVisible > 0 || message.system ? state.unread : state.unread + 1 });
+};
+const systemMessage = (text: string) => addMessage({ id: uid(), name: '', text, at: Date.now(), system: true });
+
+const memberList = (): PartyMember[] => [
+    { id: 'host', name: myName(), host: true },
+    ...Array.from(guests.entries()).map(([id, guest]) => ({ id, name: guest.name, host: false })),
+];
+
+const sendTo = (connection: any, message: Wire) => {
+    try {
+        if (connection && connection.open) connection.send(message);
+    } catch {
+        // connection closing
+    }
+};
+const broadcast = (message: Wire, except?: string) => {
+    guests.forEach((guest, id) => {
+        if (id !== except) sendTo(guest.connection, message);
+    });
+};
+
+// what a message does on this PC
+const apply = (message: Wire) => {
+    switch (message.t) {
+        case 'members':
+            setState({ members: message.members });
+            break;
+        case 'chat':
+            addMessage(message.message);
+            break;
+        case 'react':
+            reactionListeners.forEach((listener) => listener(message.reaction));
+            break;
+        case 'watch':
+            setState({ nowWatching: message.now });
+            systemMessage(`${message.now.by} is watching ${message.now.title}`);
+            break;
+        case 'play':
+            playbackListeners.forEach((listener) => listener(message.playback, message.heartbeat === true));
+            break;
+        case 'sync-req':
+            syncRequestListeners.forEach((listener) => listener(message.videoKey));
+            break;
+        default:
+            break;
+    }
+};
+
+// anything this PC does goes to everyone: the host sends to all guests, a guest sends to the host who passes it on
+const send = (message: Wire) => {
+    if (state.role === 'host') broadcast(message);
+    else if (state.role === 'guest') sendTo(hostConnection, message);
+};
+
+// PeerJS (MIT) ships with the app in assets/vendor and is loaded the first time a party starts
+let peerLibrary: Promise<any> | null = null;
+const loadPeer = (): Promise<any> => {
+    const existing = (window as any).peerjs?.Peer;
+    if (existing) return Promise.resolve(existing);
+    if (!peerLibrary) {
+        peerLibrary = new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = new URL('vendor/peerjs.min.js', window.location.href.split('#')[0]).toString();
+            script.async = true;
+            script.onload = () => {
+                const Peer = (window as any).peerjs?.Peer;
+                if (Peer) resolve(Peer);
+                else reject(new Error('The watch party add-on did not load.'));
+            };
+            script.onerror = () => {
+                peerLibrary = null;
+                reject(new Error('The watch party add-on did not load.'));
+            };
+            document.head.appendChild(script);
+        });
+    }
+    return peerLibrary;
+};
+
+const friendlyError = (error: any) => {
+    const type = error?.type;
+    if (type === 'peer-unavailable') return 'No party with that code. Check the code and try again.';
+    if (type === 'unavailable-id') return 'That party code is taken - try again.';
+    if (type === 'network' || type === 'server-error' || type === 'socket-error') return 'Could not reach the party service. Check your internet and try again.';
+    if (type === 'browser-incompatible') return 'Watch party is not supported here.';
+    return error?.message || 'Something went wrong with the party.';
+};
+
+const reset = () => {
+    guests.forEach((guest) => {
+        try {
+            guest.connection.close();
+        } catch {
+            // already closed
+        }
+    });
+    guests.clear();
+    try {
+        hostConnection?.close();
+    } catch {
+        // already closed
+    }
+    hostConnection = null;
+    try {
+        peer?.destroy();
+    } catch {
+        // already gone
+    }
+    peer = null;
+};
+
+export const leaveParty = () => {
+    reset();
+    setState(INITIAL);
+};
+
+export const createParty = async () => {
+    if (state.status === 'connecting' || state.status === 'connected') return;
+    reset();
+    const code = makeCode();
+    setState({ ...INITIAL, status: 'connecting', role: 'host', code });
+    try {
+        const Peer = await loadPeer();
+        peer = new Peer(`${ID_PREFIX}${code}`, { debug: 0 });
+    } catch (error) {
+        setState({ status: 'error', error: friendlyError(error) });
+        return;
+    }
+    peer.on('open', () => {
+        setState({ status: 'connected', members: memberList() });
+        systemMessage(`Party ${code} started. Share the code with your friends.`);
+    });
+    peer.on('connection', (connection: any) => {
+        const id = connection.peer;
+        connection.on('data', (raw: unknown) => {
+            const message = raw as Wire;
+            if (!message || typeof message !== 'object') return;
+            if (message.t === 'hello') {
+                guests.set(id, { connection, name: String(message.name || 'Guest').slice(0, 24) });
+                const members = memberList();
+                setState({ members });
+                broadcast({ t: 'members', members });
+                if (state.nowWatching) sendTo(connection, { t: 'watch', now: state.nowWatching });
+                state.messages.slice(-30).filter((entry) => !entry.system).forEach((entry) => sendTo(connection, { t: 'chat', message: entry }));
+                const join: PartyMessage = { id: uid(), name: '', text: `${guests.get(id)!.name} joined`, at: Date.now(), system: true };
+                addMessage(join);
+                broadcast({ t: 'chat', message: join }, id);
+                return;
+            }
+            if (message.t === 'members') return;
+            apply(message);
+            broadcast(message, id);
+        });
+        const gone = () => {
+            const guest = guests.get(id);
+            if (!guest) return;
+            guests.delete(id);
+            const members = memberList();
+            setState({ members });
+            broadcast({ t: 'members', members });
+            const left: PartyMessage = { id: uid(), name: '', text: `${guest.name} left`, at: Date.now(), system: true };
+            addMessage(left);
+            broadcast({ t: 'chat', message: left });
+        };
+        connection.on('close', gone);
+        connection.on('error', gone);
+    });
+    peer.on('error', (error: any) => {
+        // once the party is running, people already in it stay connected
+        if (state.status === 'connected') return;
+        reset();
+        setState({ status: 'error', error: friendlyError(error) });
+    });
+};
+
+export const joinParty = async (rawCode: string) => {
+    const code = normalizeCode(rawCode);
+    if (code.length < 4) {
+        setState({ ...INITIAL, status: 'error', error: 'Enter the party code.' });
+        return;
+    }
+    if (state.status === 'connecting') return;
+    reset();
+    setState({ ...INITIAL, status: 'connecting', role: 'guest', code });
+    try {
+        const Peer = await loadPeer();
+        peer = new Peer({ debug: 0 });
+    } catch (error) {
+        setState({ status: 'error', error: friendlyError(error) });
+        return;
+    }
+    const timeout = window.setTimeout(() => {
+        if (state.status === 'connecting') {
+            reset();
+            setState({ status: 'error', error: 'The party did not answer. Check the code, or ask the host to keep DZMZ STREAMZ open.' });
+        }
+    }, 20000);
+    peer.on('open', () => {
+        hostConnection = peer.connect(`${ID_PREFIX}${code}`, { reliable: true });
+        hostConnection.on('open', () => {
+            window.clearTimeout(timeout);
+            setState({ status: 'connected' });
+            sendTo(hostConnection, { t: 'hello', name: myName() });
+        });
+        hostConnection.on('data', (raw: unknown) => {
+            const message = raw as Wire;
+            if (message && typeof message === 'object') apply(message);
+        });
+        const ended = () => {
+            if (state.role !== 'guest' || state.status === 'idle') return;
+            reset();
+            setState({ ...INITIAL, status: 'error', error: 'The party ended (the host left or the connection dropped).' });
+        };
+        hostConnection.on('close', ended);
+        hostConnection.on('error', ended);
+    });
+    peer.on('error', (error: any) => {
+        if (state.status === 'connected') return;
+        window.clearTimeout(timeout);
+        reset();
+        setState({ status: 'error', error: friendlyError(error) });
+    });
+};
+
+export const sendChat = (text: string) => {
+    const trimmed = text.trim().slice(0, 500);
+    if (!trimmed || state.status !== 'connected') return;
+    const message: PartyMessage = { id: uid(), name: myName(), text: trimmed, at: Date.now() };
+    addMessage(message);
+    send({ t: 'chat', message });
+};
+
+export const sendReaction = (emoji: string) => {
+    if (state.status !== 'connected') return;
+    const reaction: Reaction = { id: uid(), emoji, name: myName() };
+    reactionListeners.forEach((listener) => listener(reaction));
+    send({ t: 'react', reaction });
+};
+
+export const shareNowWatching = (now: Omit<NowWatching, 'by'>) => {
+    if (state.status !== 'connected') return;
+    const current = state.nowWatching;
+    if (current && current.id === now.id && current.videoId === now.videoId) return;
+    const full: NowWatching = { ...now, by: myName() };
+    setState({ nowWatching: full });
+    send({ t: 'watch', now: full });
+};
+
+export const sendPlayback = (playback: Omit<Playback, 'by'>, heartbeat = false) => {
+    if (state.status !== 'connected') return;
+    send({ t: 'play', playback: { ...playback, by: myName() }, heartbeat });
+};
+
+export const requestSync = (videoKey: string) => {
+    if (state.status !== 'connected') return;
+    send({ t: 'sync-req', videoKey });
+};
+
+export const REACTIONS = ['😂', '😱', '🔥', '❤️', '👏', '😭', '💀', '🍿'];
+
+export const nowWatchingHref = (now: NowWatching) =>
+    `#/metadetails/${encodeURIComponent(now.type)}/${encodeURIComponent(now.id)}${now.videoId ? `/${encodeURIComponent(now.videoId)}` : ''}`;

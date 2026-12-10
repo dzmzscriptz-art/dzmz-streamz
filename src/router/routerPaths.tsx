@@ -48,6 +48,12 @@ export default [
         element: <routes.Wheel />,
     },
     {
+        id: 'party',
+        path: '/party',
+        view: 1,
+        element: <routes.Party />,
+    },
+    {
         id: 'stats',
         path: '/stats',
         view: 1,
