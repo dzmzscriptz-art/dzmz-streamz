@@ -93,6 +93,9 @@ const handler = (req, res) => {
     if (req.method === 'POST' && (req.url || '').startsWith('/dzmz/shots/')) {
         return shotsPostHandler(req, res);
     }
+    if ((req.url || '').startsWith('/dzmz/proxy?')) {
+        return proxyHandler(req, res);
+    }
     if ((req.url || '').startsWith('/dzmz/vault/')) {
         return vaultHandler(req, res);
     }
@@ -633,6 +636,41 @@ const grabFrames = async (body) => {
     const name = `f-${id}.jpg`;
     await runFfmpeg([...common, '-ss', at.toFixed(3), '-i', url, '-frames:v', '1', '-q:v', '2', '-y', pathMod.join(SHOTS_DIR, name)], 60000);
     return { names: [name] };
+};
+
+// ---------- second try for add-on requests the browser could not complete ----------
+const proxyHandler = (req, res) => {
+    if (req.method !== 'GET' || req.headers['x-dzmz'] !== '1') return send(res, 403, 'forbidden');
+    let target;
+    try {
+        target = new URL(new URL(req.url, 'http://localhost').searchParams.get('url'));
+    } catch (_) {
+        return send(res, 400, 'bad url');
+    }
+    if (target.protocol !== 'https:' && target.protocol !== 'http:') return send(res, 400, 'bad url');
+    const go = (url, redirects) => {
+        const lib = url.protocol === 'https:' ? https : require('http');
+        const upstream = lib.get(url, {
+            headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) DZMZ-STREAMZ', 'accept': 'application/json, */*' },
+            timeout: 30000,
+        }, (response) => {
+            if ([301, 302, 303, 307, 308].includes(response.statusCode) && response.headers.location && redirects > 0) {
+                response.resume();
+                return go(new URL(response.headers.location, url), redirects - 1);
+            }
+            res.writeHead(response.statusCode || 502, {
+                'content-type': response.headers['content-type'] || 'application/json',
+                'cache-control': 'no-store',
+            });
+            response.pipe(res);
+        });
+        upstream.on('timeout', () => upstream.destroy(new Error('timeout')));
+        upstream.on('error', () => {
+            if (!res.headersSent) send(res, 599, 'unreachable');
+            else res.end();
+        });
+    };
+    go(target, 4);
 };
 
 // ---------- the Vault: saved screenshots, GIFs and posters ----------
