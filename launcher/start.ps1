@@ -303,6 +303,18 @@ try {
         }
         $appArgs = @("--webui-url=$AppUrl", '--no-splash')
         if ($ours) {
+            # its web view was closed (crash, or ended in Task Manager): the window would stay
+            # white, so close that Stremio and start it fresh below
+            $ourIds = @($ours | ForEach-Object { [int]$_.ProcessId })
+            $views = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" -ErrorAction SilentlyContinue | Where-Object { $ourIds -contains [int]$_.ParentProcessId })
+            if ($views.Count -eq 0) {
+                Log 'Stremio is running without its web view - restarting it'
+                Get-Process -Name 'stremio-shell-ng', 'stremio-runtime' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                Start-Sleep -Milliseconds 800
+                $ours = $null
+            }
+        }
+        if ($ours) {
             # already running (closing the window keeps it in the background): bring the same
             # window back, drawn while hidden and revealed in one step - no second Stremio
             # (starting it again opens a brief second window, which flashes)
