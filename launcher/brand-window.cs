@@ -31,6 +31,9 @@ public static class DzmzWindow
     [DllImport("user32.dll", EntryPoint = "SetClassLongPtrW")] static extern IntPtr SetClassLongPtr64(IntPtr hwnd, int index, IntPtr value);
     [DllImport("user32.dll", EntryPoint = "SetClassLongW")] static extern uint SetClassLong32(IntPtr hwnd, int index, uint value);
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] static extern int GetWindowLong(IntPtr hwnd, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] static extern int SetWindowLong(IntPtr hwnd, int index, int value);
+    [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint key, byte alpha, uint flags);
     [DllImport("user32.dll")] static extern bool InvalidateRect(IntPtr hwnd, IntPtr rect, bool erase);
     [DllImport("shell32.dll")] static extern int SHGetPropertyStoreForWindow(IntPtr hwnd, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore store);
 
@@ -120,14 +123,33 @@ public static class DzmzWindow
         {
             if (!IsWindowVisible(hwnd) && !IsIconic(hwnd))
             {
-                // show it "cloaked" (fully invisible while it draws), then reveal it in one step:
-                // the first frames, when Windows still shows a plain grey window, are never seen
+                // show it fully see-through, let the page draw, then fade it in.
+                // (a hidden/cloaked window is not drawn by the web view at all, so revealing
+                // one showed an empty box for a moment; a see-through window does get drawn)
                 int on = 1, off = 0;
-                DwmSetWindowAttribute(hwnd, 3, ref on, 4);   // DWMWA_TRANSITIONS_FORCEDISABLED: no fade-in animation
-                DwmSetWindowAttribute(hwnd, 13, ref on, 4);  // DWMWA_CLOAK
-                ShowWindow(hwnd, IsZoomed(hwnd) ? 3 : 5);
-                System.Threading.Thread.Sleep(700);
-                DwmSetWindowAttribute(hwnd, 13, ref off, 4); // reveal
+                DwmSetWindowAttribute(hwnd, 3, ref on, 4);   // DWMWA_TRANSITIONS_FORCEDISABLED: no Windows animation
+                int exStyle = GetWindowLong(hwnd, -20);      // GWL_EXSTYLE
+                SetWindowLong(hwnd, -20, exStyle | 0x80000); // WS_EX_LAYERED
+                if (SetLayeredWindowAttributes(hwnd, 0, 0, 2)) // LWA_ALPHA, fully see-through
+                {
+                    ShowWindow(hwnd, IsZoomed(hwnd) ? 3 : 5);
+                    System.Threading.Thread.Sleep(900);
+                    for (int a = 32; a < 255; a += 32)
+                    {
+                        SetLayeredWindowAttributes(hwnd, 0, (byte)a, 2);
+                        System.Threading.Thread.Sleep(16);
+                    }
+                    SetLayeredWindowAttributes(hwnd, 0, 255, 2);
+                }
+                else
+                {
+                    // older way if see-through is refused
+                    SetWindowLong(hwnd, -20, exStyle);
+                    DwmSetWindowAttribute(hwnd, 13, ref on, 4);  // DWMWA_CLOAK
+                    ShowWindow(hwnd, IsZoomed(hwnd) ? 3 : 5);
+                    System.Threading.Thread.Sleep(700);
+                    DwmSetWindowAttribute(hwnd, 13, ref off, 4); // reveal
+                }
             }
             else
             {
