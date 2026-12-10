@@ -1,0 +1,93 @@
+.editor {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1rem;
+    width: min(22rem, 80vw);
+
+    .frame {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 1;
+        overflow: hidden;
+        border-radius: 1rem;
+        cursor: grab;
+        touch-action: none;
+        user-select: none;
+        background-color: var(--surface-background-color);
+
+        &:active {
+            cursor: grabbing;
+        }
+
+        .image {
+            position: absolute;
+            max-width: none;
+            pointer-events: none;
+        }
+
+        .mask-round, .mask-square {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+        }
+
+        .mask-round {
+            border-radius: 50%;
+            box-shadow: 0 0 0 100rem rgba(0, 0, 0, 0.6), inset 0 0 0 0.15rem var(--accent-background-color);
+        }
+
+        .mask-square {
+            box-shadow: inset 0 0 0 0.15rem var(--accent-background-color);
+        }
+    }
+
+    .hint {
+        font-size: 0.9rem;
+        color: var(--foreground-color-secondary);
+        text-align: center;
+    }
+
+    .zoom-row {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        width: 100%;
+
+        .zoom-icon {
+            flex: none;
+            width: 1rem;
+            font-size: 1.3rem;
+            font-weight: 700;
+            text-align: center;
+            color: var(--foreground-color-primary);
+        }
+
+        .zoom {
+            flex: 1;
+            accent-color: var(--accent-background-color);
+            cursor: pointer;
+        }
+    }
+
+    .options {
+        display: flex;
+        gap: 0.75rem;
+
+        .option {
+            height: 2.25rem;
+            padding: 0 1rem;
+            border: none;
+            border-radius: 2.25rem;
+            font: inherit;
+            cursor: pointer;
+            color: var(--foreground-color-primary);
+            background-color: var(--surface-background-color);
+
+            &:hover {
+                color: var(--accent-foreground-color);
+                background-color: var(--accent-background-color);
+            }
+        }
+    }
+}

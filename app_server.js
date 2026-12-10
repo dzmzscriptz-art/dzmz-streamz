@@ -1,0 +1,550 @@
+#!/usr/bin/env node
+
+// DZMZ STREAMZ local app server.
+// Serves the production build (./build) at https://localhost:8080 using the
+// trusted local certificate in ./launcher/certs (falls back to http if missing).
+// Uses only Node's built-in modules, so no extra packages are needed.
+
+const fs = require('fs');
+const path = require('path');
+const http = require('http');
+const https = require('https');
+
+const PORT = Number(process.env.DZMZ_PORT) || 8080;
+const BUILD_DIR = path.resolve(__dirname, 'build');
+const CERT_FILE = path.resolve(__dirname, 'launcher', 'certs', 'localhost.pfx');
+const CERT_PASSPHRASE = 'dzmz-streamz-local';
+
+// Streaming-server bridge: Stremio's streaming server only answers web pages
+// from Stremio's own web addresses, so DZMZ STREAMZ talks to it through this
+// bridge, which forwards everything and adds the permission (CORS) headers.
+const BRIDGE_PORT = Number(process.env.DZMZ_BRIDGE_PORT) || 11471;
+const STREAMING_SERVER = new URL(process.env.DZMZ_STREAMING_SERVER || 'http://127.0.0.1:11470');
+
+const MIME_TYPES = {
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.mjs': 'text/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.webmanifest': 'application/manifest+json; charset=utf-8',
+    '.map': 'application/json; charset=utf-8',
+    '.wasm': 'application/wasm',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.gif': 'image/gif',
+    '.svg': 'image/svg+xml',
+    '.webp': 'image/webp',
+    '.ico': 'image/x-icon',
+    '.woff': 'font/woff',
+    '.woff2': 'font/woff2',
+    '.ttf': 'font/ttf',
+    '.txt': 'text/plain; charset=utf-8',
+    '.vtt': 'text/vtt; charset=utf-8',
+};
+
+// Replaces the offline copy ("service worker") an older version left behind:
+// it removes itself, clears the saved files and reloads the app, so the
+// newest build always shows up right after an update.
+const CLEANUP_SERVICE_WORKER = `
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (event) => {
+    event.waitUntil((async () => {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((key) => caches.delete(key)));
+        await self.registration.unregister();
+        const windows = await self.clients.matchAll({ type: 'window' });
+        windows.forEach((client) => client.navigate(client.url));
+    })());
+});
+`;
+
+const send = (res, status, body, headers = {}) => {
+    res.writeHead(status, { 'cache-control': 'no-store', ...headers });
+    res.end(body);
+};
+
+const resolveFile = (urlPath) => {
+    let decoded;
+    try {
+        decoded = decodeURIComponent(urlPath.split('?')[0]);
+    } catch {
+        return null;
+    }
+    const target = path.resolve(BUILD_DIR, '.' + decoded);
+    // never serve anything outside the build folder
+    if (target !== BUILD_DIR && !target.startsWith(BUILD_DIR + path.sep)) {
+        return null;
+    }
+    try {
+        const stat = fs.statSync(target);
+        if (stat.isDirectory()) {
+            const index = path.join(target, 'index.html');
+            return fs.existsSync(index) ? { file: index, stat: fs.statSync(index) } : null;
+        }
+        return { file: target, stat };
+    } catch {
+        return null;
+    }
+};
+
+const handler = (req, res) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+        return send(res, 405, 'Method not allowed');
+    }
+
+    if ((req.url || '').startsWith('/dzmz/imdb/')) {
+        return imdbHandler(req, res);
+    }
+
+    if ((req.url || '').split('?')[0] === '/service-worker.js') {
+        return send(res, 200, CLEANUP_SERVICE_WORKER, { 'content-type': 'text/javascript; charset=utf-8' });
+    }
+
+    const found = resolveFile(req.url || '/');
+    if (found === null) {
+        return send(res, 404, '<h1>404 - not found</h1>', { 'content-type': 'text/html; charset=utf-8' });
+    }
+
+    const { file, stat } = found;
+    const etag = `"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
+    const headers = {
+        'content-type': MIME_TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream',
+        // always revalidate so a rebuilt app shows up immediately
+        'cache-control': 'no-cache',
+        'etag': etag,
+        'last-modified': stat.mtime.toUTCString(),
+        'x-content-type-options': 'nosniff',
+    };
+
+    if (req.headers['if-none-match'] === etag) {
+        res.writeHead(304, headers);
+        return res.end();
+    }
+
+    res.writeHead(200, { ...headers, 'content-length': stat.size });
+    if (req.method === 'HEAD') {
+        return res.end();
+    }
+    fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
+};
+
+// ---------------------------------------------------------------- IMDb charts
+// The app can't read imdb.com directly (browsers block it), so this server
+// fetches IMDb's chart pages, pulls out the list and hands it to the app as
+// JSON. Results are kept for 6 hours.
+
+const TITLE_FIELDS = 'id titleText { text } titleType { id } releaseYear { year } ratingsSummary { aggregateRating } primaryImage { url } titleGenres { genres { genre { text } } }';
+const chartQuery = (chartType) => ({ query: `query { chartTitles(first: 250, chart: { chartType: ${chartType} }) { edges { node { ${TITLE_FIELDS} } } } }` });
+const searchQuery = (constraints, sort) => ({
+    paged: true,
+    query: `query ($after: String) { advancedTitleSearch(first: 250, after: $after, constraints: ${constraints}, sort: ${sort}) { pageInfo { hasNextPage endCursor } edges { node { title { ${TITLE_FIELDS} } } } } }`,
+});
+
+const IMDB_CHARTS = {
+    'top': { path: '/chart/top/', type: 'movie', graphql: chartQuery('TOP_RATED_MOVIES') },
+    'toptv': { path: '/chart/toptv/', type: 'series', graphql: chartQuery('TOP_RATED_TV_SHOWS') },
+    'moviemeter': { path: '/chart/moviemeter/', type: 'movie', graphql: chartQuery('MOST_POPULAR_MOVIES') },
+    'tvmeter': { path: '/chart/tvmeter/', type: 'series', graphql: chartQuery('MOST_POPULAR_TV_SHOWS') },
+    'boxoffice': { path: '/chart/boxoffice/', type: 'movie', graphql: { query: `query { boxOfficeWeekendChart(limit: 10) { entries { title { ${TITLE_FIELDS} } } } }` } },
+    'top-english-movies': { path: '/chart/top-english-movies/', type: 'movie', graphql: chartQuery('TOP_RATED_ENGLISH_MOVIES') },
+    'bottom': { path: '/chart/bottom/', type: 'movie', graphql: chartQuery('LOWEST_RATED_MOVIES') },
+    'top1000': {
+        type: 'movie',
+        graphql: searchQuery('{ rankedTitleListConstraint: { allRankedTitleLists: [{ rankedTitleListType: TOP_RATED_MOVIES, rankRange: { max: 1000 } }] } }', '{ sortBy: USER_RATING, sortOrder: DESC }'),
+        paths: [1, 251, 501, 751].map((start) => `/search/title/?groups=top_1000&sort=user_rating,desc&count=250&start=${start}`),
+    },
+    'mostvoted-movies': {
+        type: 'movie',
+        graphql: searchQuery('{ titleTypeConstraint: { anyTitleTypeIds: ["movie"] } }', '{ sortBy: USER_RATING_COUNT, sortOrder: DESC }'),
+        paths: [1, 251, 501, 751].map((start) => `/search/title/?title_type=feature&sort=num_votes,desc&count=250&start=${start}`),
+    },
+    'mostvoted-series': {
+        type: 'series',
+        graphql: searchQuery('{ titleTypeConstraint: { anyTitleTypeIds: ["tvSeries", "tvMiniSeries"] } }', '{ sortBy: USER_RATING_COUNT, sortOrder: DESC }'),
+        paths: [1, 251, 501, 751].map((start) => `/search/title/?title_type=tv_series,tv_miniseries&sort=num_votes,desc&count=250&start=${start}`),
+    },
+};
+const IMDB_CACHE_MS = 6 * 60 * 60 * 1000;
+const imdbCache = new Map();
+
+const fetchText = (url, redirects = 3) => new Promise((resolve, reject) => {
+    const request = https.get(url, {
+        headers: {
+            'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'accept-language': 'en-US,en;q=0.9',
+        },
+        timeout: 20000,
+    }, (response) => {
+        if ([301, 302, 303, 307, 308].includes(response.statusCode) && response.headers.location && redirects > 0) {
+            response.resume();
+            return resolve(fetchText(new URL(response.headers.location, url).toString(), redirects - 1));
+        }
+        if (response.statusCode !== 200) {
+            response.resume();
+            return reject(new Error(`IMDb answered ${response.statusCode}`));
+        }
+        let body = '';
+        response.setEncoding('utf8');
+        response.on('data', (chunk) => {
+            body += chunk;
+        });
+        response.on('end', () => resolve(body));
+    });
+    request.on('timeout', () => request.destroy(new Error('IMDb took too long')));
+    request.on('error', reject);
+});
+
+// IMDb's public GraphQL service (what IMDb's own site and apps use)
+const postGraphql = (body) => new Promise((resolve, reject) => {
+    const payload = JSON.stringify(body);
+    const request = https.request('https://api.graphql.imdb.com/', {
+        method: 'POST',
+        headers: {
+            'content-type': 'application/json',
+            'content-length': Buffer.byteLength(payload),
+            'accept': 'application/json',
+            'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            'x-imdb-user-country': 'US',
+            'x-imdb-user-language': 'en-US',
+            'origin': 'https://www.imdb.com',
+            'referer': 'https://www.imdb.com/',
+        },
+        timeout: 20000,
+    }, (response) => {
+        let text = '';
+        response.setEncoding('utf8');
+        response.on('data', (chunk) => {
+            text += chunk;
+        });
+        response.on('end', () => {
+            let json = null;
+            try {
+                json = JSON.parse(text);
+            } catch (_) {
+                return reject(new Error(`IMDb data service answered ${response.statusCode}`));
+            }
+            if (json && Array.isArray(json.errors) && json.errors.length > 0 && !json.data) {
+                return reject(new Error(`IMDb data service: ${json.errors[0].message || 'error'}`));
+            }
+            resolve(json);
+        });
+    });
+    request.on('timeout', () => request.destroy(new Error('IMDb took too long')));
+    request.on('error', reject);
+    request.end(payload);
+});
+
+const findPageInfo = (node, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > 10) return null;
+    if (node.pageInfo && typeof node.pageInfo === 'object') return node.pageInfo;
+    for (const child of Object.values(node)) {
+        const found = findPageInfo(child, depth + 1);
+        if (found) return found;
+    }
+    return null;
+};
+
+const loadFromGraphql = async (chart) => {
+    const collector = createCollector(chart.type);
+    let after = null;
+    for (let page = 0; page < (chart.graphql.paged ? 4 : 1); page++) {
+        const json = await postGraphql({ query: chart.graphql.query, variables: after ? { after } : {} });
+        const before = collector.items().length;
+        collectTitles(json && json.data, collector.upsert);
+        const info = findPageInfo(json && json.data);
+        if (!info || !info.hasNextPage || !info.endCursor || collector.items().length === before) break;
+        after = info.endCursor;
+    }
+    return collector.items();
+};
+
+const asList = (value) => Array.isArray(value) ? value : value === undefined || value === null ? [] : [value];
+
+// finds every title object (id "tt…" + titleText) in IMDb data, in order
+const collectTitles = (root, upsert) => {
+    const walk = (node, depth) => {
+        if (!node || typeof node !== 'object' || depth > 40) return;
+        if (Array.isArray(node)) {
+            node.forEach((child) => walk(child, depth + 1));
+            return;
+        }
+        if (typeof node.id === 'string' && /^tt\d+$/.test(node.id) && node.titleText && typeof node.titleText.text === 'string') {
+            const typeId = node.titleType && typeof node.titleType.id === 'string' ? node.titleType.id : '';
+            upsert(node.id, {
+                name: node.titleText.text,
+                type: /tv(Series|MiniSeries)/i.test(typeId) ? 'series' : null,
+                poster: node.primaryImage && typeof node.primaryImage.url === 'string' ? node.primaryImage.url : null,
+                year: node.releaseYear && node.releaseYear.year ? String(node.releaseYear.year) : null,
+                rating: node.ratingsSummary && node.ratingsSummary.aggregateRating ? String(node.ratingsSummary.aggregateRating) : null,
+                genres: node.titleGenres && Array.isArray(node.titleGenres.genres) ?
+                    node.titleGenres.genres.map((g) => g && g.genre && g.genre.text).filter((g) => typeof g === 'string')
+                    :
+                    [],
+            });
+        }
+        Object.values(node).forEach((child) => walk(child, depth + 1));
+    };
+    walk(root, 0);
+};
+
+const createCollector = (defaultType) => {
+    const byId = new Map();
+    const order = [];
+    const upsert = (id, data) => {
+        if (!/^tt\d+$/.test(id)) return;
+        if (!byId.has(id)) {
+            byId.set(id, { id, type: defaultType, name: null, poster: null, year: null, rating: null, genres: [] });
+            order.push(id);
+        }
+        const entry = byId.get(id);
+        Object.entries(data).forEach(([key, value]) => {
+            if (value === null || value === undefined || (Array.isArray(value) && value.length === 0)) return;
+            if (entry[key] === null || (Array.isArray(entry[key]) && entry[key].length === 0)) entry[key] = value;
+        });
+    };
+    return { upsert, items: () => order.map((id) => byId.get(id)) };
+};
+
+// pulls title entries out of the page's embedded data, in page order
+const parseImdbChart = (html, defaultType) => {
+    const byId = new Map();
+    const order = [];
+    const upsert = (id, data) => {
+        if (!/^tt\d+$/.test(id)) return;
+        if (!byId.has(id)) {
+            byId.set(id, { id, type: defaultType, name: null, poster: null, year: null, rating: null, genres: [] });
+            order.push(id);
+        }
+        const entry = byId.get(id);
+        Object.entries(data).forEach(([key, value]) => {
+            if (value === null || value === undefined || (Array.isArray(value) && value.length === 0)) return;
+            if (entry[key] === null || (Array.isArray(entry[key]) && entry[key].length === 0)) entry[key] = value;
+        });
+    };
+
+    // 1. structured data for search engines (ItemList)
+    const ldBlocks = html.match(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g) || [];
+    ldBlocks.forEach((block) => {
+        try {
+            const json = JSON.parse(block.replace(/^<script[^>]*>/, '').replace(/<\/script>$/, ''));
+            asList(json).forEach((doc) => {
+                asList(doc && doc.itemListElement).forEach((element) => {
+                    const item = element && (element.item || element);
+                    const match = item && typeof item.url === 'string' && item.url.match(/title\/(tt\d+)/);
+                    if (!match) return;
+                    const genres = typeof item.genre === 'string' ? item.genre.split(',').map((g) => g.trim()) : asList(item.genre).filter((g) => typeof g === 'string');
+                    upsert(match[1], {
+                        name: typeof item.name === 'string' ? item.name : null,
+                        poster: typeof item.image === 'string' ? item.image : null,
+                        rating: item.aggregateRating && item.aggregateRating.ratingValue ? String(item.aggregateRating.ratingValue) : null,
+                        genres,
+                    });
+                });
+            });
+        } catch (_) {
+            // ignore broken blocks
+        }
+    });
+
+    // 2. the page's own app data (has years and genres)
+    const next = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+    if (next) {
+        try {
+            collectTitles(JSON.parse(next[1]), upsert);
+        } catch (_) {
+            // ignore
+        }
+    }
+
+    // 3. last resort: title links in page order
+    if (order.length === 0) {
+        const seen = new Set();
+        (html.match(/\/title\/(tt\d+)/g) || []).forEach((link) => {
+            const id = link.slice(7);
+            if (!seen.has(id)) {
+                seen.add(id);
+                upsert(id, {});
+            }
+        });
+    }
+
+    return order.map((id) => byId.get(id));
+};
+
+// last resort: Cinemeta's own lists (IMDb data, ranked by IMDb rating or popularity)
+const CINEMETA_FALLBACK = {
+    'top': ['movie', 'imdbRating', 250],
+    'toptv': ['series', 'imdbRating', 250],
+    'top-english-movies': ['movie', 'imdbRating', 250],
+    'top1000': ['movie', 'imdbRating', 1000],
+    'moviemeter': ['movie', 'top', 100],
+    'tvmeter': ['series', 'top', 100],
+    'boxoffice': ['movie', 'top', 20],
+    'mostvoted-movies': ['movie', 'top', 1000],
+    'mostvoted-series': ['series', 'top', 1000],
+};
+
+const loadFromCinemeta = async (name) => {
+    const plan = CINEMETA_FALLBACK[name];
+    if (!plan) return [];
+    const [type, catalog, limit] = plan;
+    const items = [];
+    const seen = new Set();
+    while (items.length < limit) {
+        const extra = items.length > 0 ? `/skip=${items.length}` : '';
+        const json = JSON.parse(await fetchText(`https://v3-cinemeta.strem.io/catalog/${type}/${catalog}${extra}.json`));
+        const metas = json && Array.isArray(json.metas) ? json.metas : [];
+        const fresh = metas.filter((meta) => meta && /^tt\d+$/.test(meta.id) && !seen.has(meta.id));
+        if (fresh.length === 0) break;
+        fresh.forEach((meta) => {
+            seen.add(meta.id);
+            items.push({
+                id: meta.id,
+                type,
+                name: meta.name || null,
+                poster: meta.poster || null,
+                year: typeof meta.releaseInfo === 'string' ? (meta.releaseInfo.match(/\d{4}/) || [null])[0] : (meta.year ? String(meta.year) : null),
+                rating: meta.imdbRating ? String(meta.imdbRating) : null,
+                genres: Array.isArray(meta.genres) ? meta.genres : (Array.isArray(meta.genre) ? meta.genre : []),
+            });
+        });
+    }
+    return items.slice(0, limit);
+};
+
+const imdbHandler = async (req, res) => {
+    const name = decodeURIComponent((req.url || '').split('?')[0].replace(/^\/dzmz\/imdb\//, '').replace(/\/$/, ''));
+    const chart = IMDB_CHARTS[name];
+    if (!chart) {
+        return send(res, 404, JSON.stringify({ error: 'Unknown chart' }), { 'content-type': 'application/json' });
+    }
+    const cached = imdbCache.get(name);
+    if (cached && Date.now() - cached.at < IMDB_CACHE_MS) {
+        return send(res, 200, JSON.stringify(cached.items), { 'content-type': 'application/json', 'x-dzmz-source': cached.source || 'IMDb' });
+    }
+    let graphqlError = null;
+    try {
+        const items = await loadFromGraphql(chart);
+        if (items.length > 0) {
+            imdbCache.set(name, { at: Date.now(), items, source: 'IMDb' });
+            return send(res, 200, JSON.stringify(items), { 'content-type': 'application/json', 'x-dzmz-source': 'IMDb' });
+        }
+    } catch (error) {
+        graphqlError = error;
+    }
+    try {
+        const items = [];
+        const seen = new Set();
+        for (const chartPath of chart.paths || [chart.path]) {
+            const page = parseImdbChart(await fetchText(`https://www.imdb.com${chartPath}`), chart.type);
+            const fresh = page.filter((item) => !seen.has(item.id));
+            fresh.forEach((item) => {
+                seen.add(item.id);
+                items.push(item);
+            });
+            // IMDb ignored the page number: nothing new, stop asking
+            if (fresh.length === 0) break;
+        }
+        if (items.length === 0) throw new Error('No titles found on the IMDb page');
+        imdbCache.set(name, { at: Date.now(), items });
+        send(res, 200, JSON.stringify(items), { 'content-type': 'application/json' });
+    } catch (error) {
+        if (cached) return send(res, 200, JSON.stringify(cached.items), { 'content-type': 'application/json' });
+        try {
+            const items = await loadFromCinemeta(name);
+            if (items.length > 0) {
+                imdbCache.set(name, { at: Date.now() - IMDB_CACHE_MS + 30 * 60 * 1000, items, source: 'Cinemeta backup' });
+                return send(res, 200, JSON.stringify(items), { 'content-type': 'application/json', 'x-dzmz-source': 'Cinemeta backup' });
+            }
+        } catch (_) {
+            // fall through to the error
+        }
+        const reasons = [graphqlError && graphqlError.message, error && error.message].filter(Boolean).join(' / ');
+        send(res, 502, JSON.stringify({ error: reasons || 'could not load the list' }), { 'content-type': 'application/json' });
+    }
+};
+
+const corsHeaders = (req) => ({
+    'access-control-allow-origin': req.headers.origin || '*',
+    'access-control-allow-methods': 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS',
+    'access-control-allow-headers': req.headers['access-control-request-headers'] || '*',
+    'access-control-allow-private-network': 'true',
+    'access-control-expose-headers': '*',
+    'access-control-max-age': '600',
+    'vary': 'origin',
+});
+
+const bridgeHandler = (req, res) => {
+    if (req.method === 'OPTIONS') {
+        res.writeHead(204, corsHeaders(req));
+        return res.end();
+    }
+
+    const headers = { ...req.headers, host: STREAMING_SERVER.host };
+    // the streaming server should see a plain local request
+    delete headers.origin;
+    delete headers.referer;
+
+    const upstream = http.request({
+        protocol: STREAMING_SERVER.protocol,
+        hostname: STREAMING_SERVER.hostname,
+        port: STREAMING_SERVER.port,
+        method: req.method,
+        path: req.url,
+        headers,
+    }, (upstreamRes) => {
+        const responseHeaders = { ...upstreamRes.headers };
+        Object.keys(responseHeaders)
+            .filter((name) => name.toLowerCase().startsWith('access-control-'))
+            .forEach((name) => delete responseHeaders[name]);
+        if (typeof responseHeaders.location === 'string') {
+            responseHeaders.location = responseHeaders.location.replace(STREAMING_SERVER.origin, `http://127.0.0.1:${BRIDGE_PORT}`);
+        }
+        res.writeHead(upstreamRes.statusCode || 502, { ...responseHeaders, ...corsHeaders(req) });
+        upstreamRes.pipe(res);
+    });
+
+    upstream.on('error', () => {
+        if (!res.headersSent) {
+            res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8', ...corsHeaders(req) });
+        }
+        res.end('Stremio streaming server is not running');
+    });
+    req.on('aborted', () => upstream.destroy());
+    res.on('close', () => upstream.destroy());
+    req.pipe(upstream);
+};
+
+if (!fs.existsSync(path.join(BUILD_DIR, 'index.html'))) {
+    console.error('No build found. Run "pnpm build" first (the DZMZ STREAMZ launcher does this for you).');
+    process.exit(1);
+}
+
+let server;
+let protocol = 'https';
+try {
+    server = https.createServer({ pfx: fs.readFileSync(CERT_FILE), passphrase: CERT_PASSPHRASE }, handler);
+} catch {
+    protocol = 'http';
+    server = http.createServer(handler);
+}
+
+server.on('error', (error) => {
+    console.error(error.code === 'EADDRINUSE' ? `Port ${PORT} is already in use.` : error);
+    process.exit(1);
+});
+
+server.listen(PORT, '127.0.0.1', () => {
+    console.info(`DZMZ STREAMZ running at ${protocol}://localhost:${PORT}`);
+});
+
+const bridge = http.createServer(bridgeHandler);
+bridge.on('error', (error) => {
+    console.error(error.code === 'EADDRINUSE' ? `Bridge port ${BRIDGE_PORT} is already in use.` : error);
+});
+bridge.listen(BRIDGE_PORT, '127.0.0.1', () => {
+    console.info(`Streaming server bridge at http://127.0.0.1:${BRIDGE_PORT} -> ${STREAMING_SERVER.origin}`);
+});

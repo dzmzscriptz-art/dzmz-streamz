@@ -1,0 +1,93 @@
+.binge {
+    position: absolute;
+    right: 2rem;
+    bottom: 7rem;
+    z-index: 5;
+    pointer-events: none;
+
+    .card {
+        pointer-events: auto;
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        padding: 1rem 1.25rem;
+        border-radius: 1rem;
+        background-color: color-mix(in srgb, var(--modal-background-color) 88%, transparent);
+        box-shadow: 0 0.8rem 2.5rem rgba(0, 0, 0, 0.5), 0 0 0 0.1rem color-mix(in srgb, var(--accent-background-color) 50%, transparent);
+        backdrop-filter: blur(10px);
+        animation: binge-in 300ms cubic-bezier(.2,.8,.2,1);
+
+        .ring {
+            flex: none;
+            width: 3.4rem;
+            height: 3.4rem;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: conic-gradient(var(--accent-background-color) var(--progress), var(--surface-background-color) 0);
+            transition: background 900ms linear;
+
+            span {
+                width: 2.8rem;
+                height: 2.8rem;
+                border-radius: 50%;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                font-size: 1.4rem;
+                font-weight: 800;
+                color: var(--foreground-color-primary);
+                background-color: var(--modal-background-color);
+            }
+        }
+
+        .text {
+            min-width: 0;
+            max-width: 16rem;
+
+            .label {
+                font-size: 0.75rem;
+                font-weight: 800;
+                letter-spacing: 0.08em;
+                color: var(--accent-background-color);
+            }
+
+            .title {
+                margin-top: 0.2rem;
+                font-size: 1rem;
+                font-weight: 600;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                color: var(--foreground-color-primary);
+            }
+        }
+
+        button {
+            flex: none;
+            height: 2.5rem;
+            padding: 0 1.1rem;
+            border: none;
+            border-radius: 2.5rem;
+            font: inherit;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .play {
+            color: var(--accent-foreground-color);
+            background-color: var(--accent-background-color);
+        }
+
+        .cancel {
+            color: var(--foreground-color-primary);
+            background-color: var(--surface-background-color);
+        }
+    }
+}
+
+@keyframes binge-in {
+    from { opacity: 0; transform: translateY(1rem) scale(0.96); }
+    to { opacity: 1; transform: none; }
+}

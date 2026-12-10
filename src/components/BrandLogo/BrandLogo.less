@@ -1,0 +1,69 @@
+.brand-logo {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Orbitron', 'PlusJakartaSans', sans-serif;
+    font-weight: 900;
+    line-height: 1;
+    white-space: nowrap;
+    user-select: none;
+    transform: skewX(-8deg);
+
+    .top {
+        position: relative;
+        font-size: 1.55rem;
+        letter-spacing: 0.12em;
+        background: linear-gradient(90deg, var(--accent-background-color), var(--action-background-color));
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        filter: drop-shadow(0 0 0.35rem var(--accent-background-color));
+
+        // glitch slice in the accent color
+        &::after {
+            content: attr(data-text);
+            position: absolute;
+            inset: 0;
+            color: var(--action-background-color);
+            clip-path: inset(55% 0 25% 0);
+            transform: translateX(0.08em);
+            opacity: 0;
+            animation: brand-glitch 6s infinite steps(1);
+        }
+    }
+
+    .bottom {
+        margin-top: 0.2rem;
+        font-size: 0.62rem;
+        letter-spacing: 0.52em;
+        padding-left: 0.52em;
+        color: var(--foreground-color-primary);
+        opacity: 0.85;
+        text-shadow: 0 0 0.4rem var(--accent-background-color);
+    }
+
+    &.compact {
+        .top {
+            font-size: 1.1rem;
+        }
+
+        .bottom {
+            font-size: 0.45rem;
+        }
+    }
+}
+
+@keyframes brand-glitch {
+    0%, 92%, 100% { opacity: 0; }
+    93% { opacity: 1; transform: translateX(0.1em); }
+    95% { opacity: 1; transform: translateX(-0.08em); clip-path: inset(15% 0 60% 0); }
+    97% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .brand-logo .top::after {
+        animation: none;
+    }
+}

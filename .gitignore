@@ -1,0 +1,13 @@
+/node_modules
+/build
+/yarn.lock
+/npm-debug.log
+.DS_Store
+.prettierignore/launcher/certs
+/launcher/launcher.log
+/launcher/.build-stamp
+/launcher/.github-version
+/launcher/certs
+/launcher/launcher.log
+/launcher/.build-stamp
+/launcher/.github-version
