@@ -30,6 +30,7 @@ const hourLabel = (hour: number) => `${hour % 12 === 0 ? 12 : hour % 12} ${hour 
 const Stats = () => {
     const stats = useStats();
     const summary = useMemo(() => wrappedSummary(stats), [stats]);
+    const [resetArmed, setResetArmed] = React.useState(false);
     const streak = getStreak(stats);
     const [card, setCard] = useState(0);
     const unlocked = ACHIEVEMENTS.filter(({ id }) => stats.achievements[id]).length;
@@ -172,8 +173,14 @@ const Stats = () => {
                 <div className={styles['footer']}>
                     Tracking since {new Date(stats.since).toLocaleDateString()} on this PC.
                     <button type={'button'} onClick={() => {
-                        if (window.confirm('Reset all your stats, streaks and achievements?')) resetStats();
-                    }}>Reset stats</button>
+                        if (resetArmed) {
+                            setResetArmed(false);
+                            resetStats();
+                        } else {
+                            setResetArmed(true);
+                            window.setTimeout(() => setResetArmed(false), 4000);
+                        }
+                    }}>{resetArmed ? 'Reset everything? Click again' : 'Reset stats'}</button>
                 </div>
             </div>
         </MainNavBars>

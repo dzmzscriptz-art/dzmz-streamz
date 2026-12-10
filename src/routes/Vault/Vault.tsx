@@ -53,6 +53,13 @@ const Vault = () => {
     const [filter, setFilter] = useState<Filter>('all');
     const [open, setOpen] = useState<Item | null>(null);
     const [sendFor, setSendFor] = useState<string | null>(null);
+    // two clicks to delete (the app window blocks browser "are you sure?" pop-ups)
+    const [armed, setArmed] = useState<string | null>(null);
+    useEffect(() => {
+        if (!armed) return undefined;
+        const timer = window.setTimeout(() => setArmed(null), 4000);
+        return () => window.clearTimeout(timer);
+    }, [armed]);
 
     const load = useCallback(() => {
         fetch(`${window.location.origin}/dzmz/vault/list`)
@@ -93,7 +100,11 @@ const Vault = () => {
         post('show', { name: item.name }).catch(() => undefined);
     };
     const remove = (item: Item) => {
-        if (!window.confirm(`Delete "${label(item.name)}" from your Vault?`)) return;
+        if (armed !== item.name) {
+            setArmed(item.name);
+            return;
+        }
+        setArmed(null);
         post('delete', { name: item.name })
             .then(() => {
                 if (open?.name === item.name) setOpen(null);
@@ -142,7 +153,9 @@ const Vault = () => {
                     :
                     null
             }
-            <button type={'button'} className={styles['danger']} onClick={() => remove(item)} title={'Delete'}>🗑</button>
+            <button type={'button'} className={classNames(styles['danger'], { [styles['armed']]: armed === item.name })} onClick={() => remove(item)} title={'Delete'}>
+                {armed === item.name ? 'Delete? Click again' : '🗑'}
+            </button>
         </div>
     );
 

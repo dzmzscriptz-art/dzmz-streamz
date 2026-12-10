@@ -292,6 +292,7 @@ export const FriendsPanel = () => {
     const [copied, setCopied] = useState(false);
     const [viewing, setViewing] = useState<Friend | null>(null);
     const [invited, setInvited] = useState<Record<string, number>>({});
+    const [armedRemove, setArmedRemove] = useState<string | null>(null);
     const inParty = party.status === 'connected';
 
     const sorted = useMemo(() => [...friends].sort((a, b) => {
@@ -445,10 +446,16 @@ export const FriendsPanel = () => {
                                             className={styles['remove']}
                                             title={'Remove friend'}
                                             onClick={() => {
-                                                if (window.confirm(`Remove ${friend.name} from your friends?`)) removeFriend(friend.id);
+                                                if (armedRemove === friend.id) {
+                                                    setArmedRemove(null);
+                                                    removeFriend(friend.id);
+                                                } else {
+                                                    setArmedRemove(friend.id);
+                                                    window.setTimeout(() => setArmedRemove((current) => (current === friend.id ? null : current)), 4000);
+                                                }
                                             }}
                                         >
-                                            ✕
+                                            {armedRemove === friend.id ? 'Remove?' : '✕'}
                                         </button>
                                     </div>
                                 </div>
