@@ -45,6 +45,7 @@ const { default: Indicator } = require('./Indicator/Indicator');
 const { IntroOutroPopup } = require('./IntroOutroPopup');
 const { default: BingeCountdown } = require('./BingeCountdown');
 const { PlayerPartyOverlay, usePartyPlayerSync } = require('stremio/components/WatchParty');
+const { default: DzmzTools } = require('./DzmzTools');
 const { releaseFromStream, getParty } = require('stremio/common/watchParty');
 const { EMPTY_SEGMENTS, fetchSegments, getLearnedIntro, learnIntro } = require('stremio/common/skipSegments');
 const { useExtras } = require('stremio/common/extras');
@@ -1448,6 +1449,14 @@ const Player = () => {
                     null
             }
             <PlayerPartyOverlay controlsHidden={overlayHidden} />
+            <DzmzTools
+                video={video}
+                shell={platform.shell}
+                title={partyWatching?.title ?? metaItemContent?.name ?? ''}
+                metaType={metaItemContent?.type ?? null}
+                metaId={metaItemContent?.id ?? null}
+                controlsHidden={overlayHidden}
+            />
             {
                 bingeOn && bingeCountdown !== null ?
                     <BingeCountdown

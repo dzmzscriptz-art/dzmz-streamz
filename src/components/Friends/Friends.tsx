@@ -23,7 +23,14 @@ import {
     useOutgoingRequests,
     type CodeLookup,
     type Friend,
+    type SharedShot,
+    type SharedTitle,
+    RECOMMEND_ACK_EVENT,
+    isFriendOnline,
+    recommendToFriend,
 } from 'stremio/common/friends';
+import useToast from 'stremio/common/Toast/useToast';
+import { useExtras } from 'stremio/common/extras';
 import { useParty } from 'stremio/common/watchParty';
 import styles from './Friends.less';
 
@@ -103,33 +110,62 @@ export const FriendsService = () => {
 export const FriendNotices = () => {
     const live = useFriendsLive();
     const incoming = useIncomingRequests();
-    const incomingAvatar = (id: string) => incoming.find((request) => request.id === id)?.avatar ?? null;
+    const friends = useFriends();
+    const friendAvatar = (id: string) => incoming.find((request) => request.id === id)?.avatar ?? friends.find((friend) => friend.id === id)?.avatar ?? null;
+    const [viewingShot, setViewingShot] = useState<{ shot: SharedShot, from: string } | null>(null);
     useEffect(() => {
         const timers = live.notices
             .filter((notice) => notice.kind === 'accepted')
             .map((notice) => window.setTimeout(() => dismissNotice(notice.id), 7000));
         return () => timers.forEach((timer) => window.clearTimeout(timer));
     }, [live.notices]);
-    if (live.notices.length === 0) return null;
+    if (live.notices.length === 0 && viewingShot === null) return null;
     return (
+        <>
+        {viewingShot ? <ImageViewer src={viewingShot.shot.data} title={`From ${viewingShot.from}${viewingShot.shot.title ? ` · ${viewingShot.shot.title}` : ''}`} filename={downloadName(viewingShot.shot.title, viewingShot.shot.mime)} onClose={() => setViewingShot(null)} /> : null}
         <div className={styles['notices']}>
             {live.notices.map((notice) => (
                 <div key={notice.id} className={styles['notice']}>
                     {
-                        notice.kind === 'request' ?
-                            <Face name={notice.fromName} avatar={incomingAvatar(notice.from)} className={styles['notice-face']} />
-                            :
-                            <div className={styles['notice-icon']}>{notice.kind === 'invite' ? '🎬' : '🤝'}</div>
+                        notice.kind === 'recommend' && notice.item.poster ?
+                            <img className={styles['notice-poster']} src={notice.item.poster} alt={''} />
+                            : notice.kind === 'shot' ?
+                                <img className={styles['notice-poster']} src={notice.shot.data} alt={''} />
+                                : notice.kind === 'request' || notice.kind === 'recommend' ?
+                                    <Face name={notice.fromName} avatar={friendAvatar(notice.from)} className={styles['notice-face']} />
+                                    :
+                                    <div className={styles['notice-icon']}>{notice.kind === 'invite' ? '🎬' : '🤝'}</div>
                     }
                     <div className={styles['notice-body']}>
                         <div className={styles['notice-text']}>
                             {
                                 notice.kind === 'invite' ? <><b>{notice.fromName}</b> invited you to a watch party</>
                                     : notice.kind === 'request' ? <><b>{notice.fromName}</b> wants to be friends</>
-                                        : <><b>{notice.fromName}</b> accepted your friend request</>
+                                        : notice.kind === 'recommend' ? <><b>{notice.fromName}</b> recommends <b>{notice.item.name}</b></>
+                                            : notice.kind === 'shot' ? <><b>{notice.fromName}</b> sent you a {notice.shot.mime === 'image/gif' ? 'GIF' : 'screenshot'}{notice.shot.title ? <> from <b>{notice.shot.title}</b></> : null}</>
+                                                : <><b>{notice.fromName}</b> accepted your friend request</>
                             }
                         </div>
                         <div className={styles['notice-actions']}>
+                            {
+                                notice.kind === 'recommend' ?
+                                    <a
+                                        className={styles['primary']}
+                                        href={`#/metadetails/${encodeURIComponent(notice.item.type)}/${encodeURIComponent(notice.item.id)}`}
+                                        onClick={() => dismissNotice(notice.id)}
+                                    >
+                                        Watch
+                                    </a>
+                                    : null
+                            }
+                            {
+                                notice.kind === 'shot' ?
+                                    <button type={'button'} className={styles['primary']} onClick={() => {
+                                        dismissNotice(notice.id);
+                                        setViewingShot({ shot: notice.shot, from: notice.fromName });
+                                    }}>View</button>
+                                    : null
+                            }
                             {
                                 notice.kind === 'invite' ?
                                     <button type={'button'} className={styles['primary']} onClick={() => {
@@ -144,13 +180,14 @@ export const FriendNotices = () => {
                                 notice.kind === 'request' ?
                                     <button type={'button'} className={styles['ghost']} onClick={() => declineRequest(notice.from)}>Decline</button>
                                     :
-                                    <button type={'button'} className={styles['ghost']} onClick={() => dismissNotice(notice.id)}>{notice.kind === 'invite' ? 'Not now' : 'OK'}</button>
+                                    <button type={'button'} className={styles['ghost']} onClick={() => dismissNotice(notice.id)}>{notice.kind === 'accepted' ? 'OK' : 'Not now'}</button>
                             }
                         </div>
                     </div>
                 </div>
             ))}
         </div>
+        </>
     );
 };
 
@@ -438,6 +475,138 @@ export const FriendsPanel = () => {
             }
 
             {viewing ? <FriendFavoritesModal friend={viewing} onClose={() => setViewing(null)} /> : null}
+        </div>
+    );
+};
+
+// ---------- image viewer (screenshots and GIFs) ----------
+
+export const downloadName = (title: string, mime: string) => {
+    const base = (title || 'DZMZ STREAMZ').replace(/[^A-Za-z0-9 _.-]+/g, '').trim().slice(0, 60) || 'DZMZ STREAMZ';
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-');
+    return `${base} ${stamp}.${mime === 'image/gif' ? 'gif' : mime === 'image/png' ? 'png' : 'jpg'}`;
+};
+
+export const ImageViewer = ({ src, title, filename, onClose, children }: { src: string, title: string, filename: string, onClose: () => void, children?: React.ReactNode }) => {
+    useEffect(() => {
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                event.stopPropagation();
+                onClose();
+            }
+        };
+        window.addEventListener('keydown', onKey, true);
+        return () => window.removeEventListener('keydown', onKey, true);
+    }, [onClose]);
+    return (
+        <div className={styles['modal-backdrop']} onClick={onClose}>
+            <div className={classNames(styles['modal'], styles['viewer'])} onClick={(event) => event.stopPropagation()}>
+                <div className={styles['modal-header']}>
+                    <div className={styles['modal-title']}>{title}</div>
+                    <button type={'button'} className={styles['close']} onClick={onClose} aria-label={'Close'}>✕</button>
+                </div>
+                <img className={styles['viewer-image']} src={src} alt={''} />
+                <div className={styles['viewer-actions']}>
+                    <a className={styles['primary']} href={src} download={filename}>Save</a>
+                    {children}
+                </div>
+            </div>
+        </div>
+    );
+};
+
+// ---------- right-click a poster -> recommend to a friend ----------
+
+export const RECOMMEND_OPEN_EVENT = 'dzmz-recommend-open';
+type RecommendRequest = { x: number, y: number, item: SharedTitle, more: (() => void) | null };
+
+export const openRecommendMenu = (request: RecommendRequest) => {
+    window.dispatchEvent(new CustomEvent(RECOMMEND_OPEN_EVENT, { detail: request }));
+};
+
+export const RecommendMenu = () => {
+    const extras = useExtras();
+    const friends = useFriends();
+    const live = useFriendsLive();
+    const toast = useToast();
+    const [request, setRequest] = useState<RecommendRequest | null>(null);
+
+    useEffect(() => {
+        const onOpen = (event: Event) => setRequest((event as CustomEvent<RecommendRequest>).detail);
+        window.addEventListener(RECOMMEND_OPEN_EVENT, onOpen);
+        return () => window.removeEventListener(RECOMMEND_OPEN_EVENT, onOpen);
+    }, []);
+    useEffect(() => {
+        const onAck = (event: Event) => {
+            const { name, ok } = (event as CustomEvent<{ name: string, ok: boolean }>).detail;
+            toast.show(ok ?
+                { type: 'success', title: `${name} got your recommendation`, timeout: 3000 }
+                :
+                { type: 'info', title: `${name} has recommendations turned off`, timeout: 4000 });
+        };
+        window.addEventListener(RECOMMEND_ACK_EVENT, onAck);
+        return () => window.removeEventListener(RECOMMEND_ACK_EVENT, onAck);
+    }, [toast]);
+    useEffect(() => {
+        if (!request) return undefined;
+        const close = () => setRequest(null);
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') close();
+        };
+        window.addEventListener('keydown', onKey);
+        window.addEventListener('resize', close);
+        window.addEventListener('wheel', close, { passive: true });
+        return () => {
+            window.removeEventListener('keydown', onKey);
+            window.removeEventListener('resize', close);
+            window.removeEventListener('wheel', close);
+        };
+    }, [request]);
+
+    if (!request || !extras.recommendFriends) return null;
+    const sorted = [...friends].sort((a, b) => Number(Boolean(live.presence[b.id]?.online)) - Number(Boolean(live.presence[a.id]?.online)) || a.name.localeCompare(b.name));
+    const width = 260;
+    const left = Math.min(request.x, window.innerWidth - width - 12);
+    const top = Math.min(request.y, window.innerHeight - Math.min(420, 90 + sorted.length * 48) - 12);
+    const send = (friend: Friend) => {
+        const result = recommendToFriend(friend.id, request.item);
+        if (result === 'queued') toast.show({ type: 'info', title: `${friend.name} is offline - they'll get it when they open DZMZ STREAMZ`, timeout: 4000 });
+        setRequest(null);
+    };
+    return (
+        <div className={styles['menu-backdrop']} onClick={() => setRequest(null)} onContextMenu={(event) => {
+            event.preventDefault();
+            setRequest(null);
+        }}>
+            <div className={styles['menu']} style={{ left, top, width }} onClick={(event) => event.stopPropagation()}>
+                <div className={styles['menu-title']}>Recommend <b>{request.item.name}</b> to…</div>
+                {
+                    sorted.length === 0 ?
+                        <div className={styles['menu-empty']}>Add friends in the Watch Party tab first.</div>
+                        :
+                        <div className={styles['menu-list']}>
+                            {sorted.map((friend) => (
+                                <button key={friend.id} type={'button'} className={styles['menu-item']} onClick={() => send(friend)}>
+                                    <Face name={friend.name} avatar={friend.avatar} className={styles['menu-face']} />
+                                    <span className={styles['menu-name']}>{friend.name}</span>
+                                    <span className={classNames(styles['menu-dot'], { [styles['on']]: isFriendOnline(friend.id) })} />
+                                </button>
+                            ))}
+                        </div>
+                }
+                {
+                    request.more ?
+                        <button type={'button'} className={classNames(styles['menu-item'], styles['menu-more'])} onClick={() => {
+                            const more = request.more;
+                            setRequest(null);
+                            window.setTimeout(() => more?.(), 0);
+                        }}>
+                            More options…
+                        </button>
+                        :
+                        null
+                }
+            </div>
         </div>
     );
 };

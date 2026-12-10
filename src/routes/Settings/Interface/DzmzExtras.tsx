@@ -69,6 +69,27 @@ const DzmzExtras = () => {
                         <Toggle aria-label={'Skip show intros'} checked={extras.skipIntro} onClick={() => setExtras({ skipIntro: !extras.skipIntro })} />
                     </Row>
             }
+            <Row
+                rowId={'extrasRecommend'}
+                label={'Recommend to friends'}
+                description={'Right-click any poster to send it to a friend, and get pop-ups when friends recommend something to you.'}
+            >
+                <Toggle aria-label={'Recommend to friends'} checked={extras.recommendFriends} onClick={() => setExtras({ recommendFriends: !extras.recommendFriends })} />
+            </Row>
+            <Row
+                rowId={'extrasCapture'}
+                label={'Screenshot and GIF maker'}
+                description={'Adds 📸 and GIF buttons in the player. Screenshots and 5-second GIFs get the title stamped on, ready to save or send to a friend.'}
+            >
+                <Toggle aria-label={'Screenshot and GIF maker'} checked={extras.captureTool} onClick={() => setExtras({ captureTool: !extras.captureTool })} />
+            </Row>
+            <Row
+                rowId={'extrasPauseCast'}
+                label={'"Who\'s that?" when paused'}
+                description={'Pause a movie or show and the cast shows up on the side. Click an actor to see what else they are in.'}
+            >
+                <Toggle aria-label={'Show cast when paused'} checked={extras.pauseCast} onClick={() => setExtras({ pauseCast: !extras.pauseCast })} />
+            </Row>
         </Group>
     );
 };

@@ -94,6 +94,9 @@ const handler = (req, res) => {
         return send(res, 405, 'Method not allowed');
     }
 
+    if ((req.url || '').startsWith('/dzmz/shots/')) {
+        return shotsHandler(req, res);
+    }
     if ((req.url || '').startsWith('/dzmz/skip?')) {
         return skipHandler(req, res);
     }
@@ -416,6 +419,55 @@ const loadFromCinemeta = async (name) => {
         });
     }
     return items.slice(0, limit);
+};
+
+// ---------- screenshots / GIF frames ----------
+// The desktop player (mpv) saves frames into a temp folder; the app reads them back from here.
+const SHOTS_DIR = require('path').join(require('os').tmpdir(), 'dzmz-streamz-shots');
+const shotsHandler = (req, res) => {
+    const fsMod = require('fs');
+    const pathMod = require('path');
+    const url = new URL(req.url, 'http://localhost');
+    const json = (status, body) => send(res, status, JSON.stringify(body), { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    if (url.pathname === '/dzmz/shots/dir') {
+        try {
+            fsMod.mkdirSync(SHOTS_DIR, { recursive: true });
+            // tidy frames older than an hour
+            fsMod.readdirSync(SHOTS_DIR).forEach((name) => {
+                const file = pathMod.join(SHOTS_DIR, name);
+                try {
+                    if (Date.now() - fsMod.statSync(file).mtimeMs > 3600 * 1000) fsMod.unlinkSync(file);
+                } catch (_) {
+                    // in use
+                }
+            });
+        } catch (_) {
+            return json(500, { error: 'no temp folder' });
+        }
+        return json(200, { dir: SHOTS_DIR, sep: pathMod.sep });
+    }
+    if (url.pathname === '/dzmz/shots/file') {
+        const name = url.searchParams.get('name') || '';
+        if (!/^[a-z0-9-]{1,64}\.(jpg|png)$/i.test(name)) return json(400, { error: 'bad name' });
+        const file = pathMod.join(SHOTS_DIR, name);
+        let data;
+        try {
+            data = fsMod.readFileSync(file);
+        } catch (_) {
+            return json(404, { error: 'not ready' });
+        }
+        // mpv may still be writing: wait until the file stops growing
+        if (data.length < 1024) return json(404, { error: 'not ready' });
+        if (url.searchParams.get('delete') === '1') {
+            try {
+                fsMod.unlinkSync(file);
+            } catch (_) {
+                // ignore
+            }
+        }
+        return send(res, 200, data, { 'content-type': name.endsWith('.png') ? 'image/png' : 'image/jpeg', 'cache-control': 'no-store' });
+    }
+    return json(404, { error: 'unknown' });
 };
 
 // ---------- intro / recap / credits times ----------

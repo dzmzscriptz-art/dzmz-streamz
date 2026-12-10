@@ -18,6 +18,9 @@ const { default: getMetaDetailsHref } = require('stremio/common/getMetaDetailsHr
 const { ICON_FOR_TYPE } = require('stremio/common/CONSTANTS');
 const styles = require('./styles');
 
+const { getExtras } = require('stremio/common/extras');
+const { openRecommendMenu } = require('stremio/components/Friends');
+
 const MetaItem = React.memo(({ className, type, name, poster, posterShape, posterChangeCursor, progress, newVideos, options, actionMenu, deepLinks, href: customHref, dataset, optionOnSelect, onDismissClick, onPlayClick, watched, live, ...props }) => {
     const { t } = useTranslation();
     const artwork = poster && typeof poster === 'object' ? poster : { src: poster, shape: posterShape, changeCursor: posterChangeCursor };
@@ -79,13 +82,35 @@ const MetaItem = React.memo(({ className, type, name, poster, posterShape, poste
     const hasOptions = Array.isArray(options) && options.length > 0;
     const onContextMenu = React.useCallback((event) => {
         const menuLabel = hasOptions ? event.currentTarget.parentElement.querySelector(`.${styles['menu-label-container']}`) : null;
-        if (menuLabel === null || event.ctrlKey || event.shiftKey) {
+        if (event.ctrlKey || event.shiftKey) {
+            return;
+        }
+
+        // DZMZ: right-click -> recommend to a friend (when turned on in Settings)
+        const target = typeof href === 'string' ? href.match(/#\/metadetails\/([^/?]+)\/([^/?]+)/) : null;
+        if (getExtras().recommendFriends && target !== null) {
+            event.preventDefault();
+            openRecommendMenu({
+                x: event.clientX,
+                y: event.clientY,
+                item: {
+                    type: decodeURIComponent(target[1]),
+                    id: decodeURIComponent(target[2]),
+                    name: typeof name === 'string' && name.length > 0 ? name : 'this',
+                    poster: typeof artwork.src === 'string' ? artwork.src : null,
+                },
+                more: menuLabel !== null ? () => menuLabel.click() : null,
+            });
+            return;
+        }
+
+        if (menuLabel === null) {
             return;
         }
 
         event.preventDefault();
         menuLabel.click();
-    }, [hasOptions]);
+    }, [hasOptions, href, name, artwork.src]);
     return (
         <div {...hoverProps} className={classnames(className, styles['meta-item-container'], styles['poster-shape-poster'], styles[`poster-shape-${artwork.shape}`], { 'active': menuOpen, 'hovered': isHovered })}>
             <Button title={name} href={href} {...filterInvalidDOMProps(props)} className={styles['meta-item-link']} onClick={metaItemOnClick} onContextMenu={onContextMenu}>

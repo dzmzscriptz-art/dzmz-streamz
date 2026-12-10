@@ -99,3 +99,57 @@ export const fetchMetaExtra = (type: string, id: string): Promise<MetaExtra | nu
     extraCache.set(key, promise);
     return promise;
 };
+
+// ---------- cast (for the pause screen) ----------
+
+export type CastMember = { name: string, character: string | null, photo: string | null };
+const castCache = new Map<string, Promise<CastMember[]>>();
+
+export const fetchCast = (type: string, id: string): Promise<CastMember[]> => {
+    const key = `${type}/${id}`;
+    const cached = castCache.get(key);
+    if (cached) return cached;
+    const promise = fetch(`${CINEMETA}/meta/${encodeURIComponent(type)}/${encodeURIComponent(id)}.json`)
+        .then((response) => (response.ok ? response.json() : null))
+        .then((body) => {
+            const meta = body?.meta;
+            if (!meta) return [];
+            const people: CastMember[] = [];
+            const seen = new Set<string>();
+            const add = (name: unknown, character: unknown, photo: unknown) => {
+                if (typeof name !== 'string' || name.trim() === '' || seen.has(name)) return;
+                seen.add(name);
+                people.push({
+                    name,
+                    character: typeof character === 'string' && character.trim() !== '' ? character : null,
+                    photo: typeof photo === 'string' && /^https?:/.test(photo) ? photo : null,
+                });
+            };
+            // richer cast lists (with photos) when the meta has them
+            const rich = meta.app_extras?.cast ?? meta.credits_cast ?? [];
+            if (Array.isArray(rich)) {
+                rich.forEach((person: any) => add(
+                    person?.name,
+                    person?.character,
+                    person?.photo ?? (typeof person?.profile_path === 'string' ? `https://image.tmdb.org/t/p/w185${person.profile_path}` : null),
+                ));
+            }
+            if (Array.isArray(meta.cast)) meta.cast.forEach((name: unknown) => add(name, null, null));
+            if (Array.isArray(meta.links)) {
+                meta.links.filter((link: any) => link?.category === 'Cast').forEach((link: any) => add(link?.name, null, null));
+            }
+            return people.slice(0, 20);
+        })
+        .catch(() => []);
+    castCache.set(key, promise);
+    return promise;
+};
+
+// what else an actor is in (Cinemeta search also matches cast names)
+export const searchPerson = async (name: string): Promise<MetaPreview[]> => {
+    const [movies, series] = await Promise.all([
+        fetchCatalog('movie', { search: name }).catch(() => []),
+        fetchCatalog('series', { search: name }).catch(() => []),
+    ]);
+    return [...movies, ...series].slice(0, 24);
+};

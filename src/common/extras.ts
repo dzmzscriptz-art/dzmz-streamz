@@ -22,6 +22,9 @@ export type Extras = {
     binge: boolean,
     bingeCountdown: number,
     skipIntro: boolean,
+    recommendFriends: boolean,
+    captureTool: boolean,
+    pauseCast: boolean,
 };
 
 const store = createLocalStore<Extras>('dzmz-extras', {
@@ -33,6 +36,9 @@ const store = createLocalStore<Extras>('dzmz-extras', {
     binge: false,
     bingeCountdown: 5,
     skipIntro: false,
+    recommendFriends: false,
+    captureTool: false,
+    pauseCast: false,
 });
 
 export const getExtras = store.get;

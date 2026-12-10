@@ -1,0 +1,272 @@
+@keyframes dzmz-rec {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+}
+
+.capture-bar {
+    position: absolute;
+    top: 6rem;
+    right: 1.5rem;
+    z-index: 55;
+    display: flex;
+    gap: 0.5rem;
+    overflow: visible;
+    transition: opacity 0.3s ease;
+
+    &.faded {
+        opacity: 0;
+
+        &:hover {
+            opacity: 1;
+        }
+    }
+
+    .capture-button {
+        min-width: 3rem;
+        height: 3rem;
+        padding: 0 0.8rem;
+        border: none;
+        border-radius: 1.5rem;
+        font-size: 1.2rem;
+        font-weight: 900;
+        cursor: pointer;
+        color: #fff;
+        background: rgba(10, 10, 20, 0.7);
+        backdrop-filter: blur(8px);
+        box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15);
+
+        &:hover {
+            box-shadow: 0 0 0 2px var(--accent-background-color);
+        }
+    }
+
+    .capture-busy {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        padding: 0.7rem 1.1rem;
+        border-radius: 1.5rem;
+        font-weight: 700;
+        color: #fff;
+        background: rgba(10, 10, 20, 0.8);
+
+        .rec-dot {
+            width: 0.7rem;
+            height: 0.7rem;
+            border-radius: 50%;
+            background: #ff3b5c;
+            animation: dzmz-rec 1s ease-in-out infinite;
+        }
+    }
+}
+
+.ghost {
+    padding: 0.55rem 1rem;
+    border-radius: 0.7rem;
+    font-weight: 800;
+    font-size: 0.9rem;
+    cursor: pointer;
+    color: #fff;
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+
+    &:hover {
+        background: rgba(255, 255, 255, 0.08);
+    }
+}
+
+.send-wrap {
+    position: relative;
+    overflow: visible;
+
+    .send-menu {
+        position: absolute;
+        right: 0;
+        bottom: calc(100% + 0.4rem);
+        min-width: 12rem;
+        max-height: 16rem;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        padding: 0.4rem;
+        border-radius: 0.8rem;
+        background: rgba(14, 12, 28, 0.98);
+        box-shadow: 0 0 0 1px var(--accent-background-color), 0 0.8rem 2rem rgba(0, 0, 0, 0.6);
+
+        .send-item {
+            padding: 0.5rem 0.7rem;
+            border: none;
+            border-radius: 0.5rem;
+            text-align: left;
+            font-weight: 700;
+            cursor: pointer;
+            color: #fff;
+            background: transparent;
+
+            &:hover:not(:disabled) {
+                background: color-mix(in srgb, var(--accent-background-color) 25%, transparent);
+            }
+
+            &:disabled {
+                opacity: 0.45;
+                cursor: default;
+            }
+        }
+    }
+}
+
+@keyframes dzmz-panel-in {
+    from { opacity: 0; transform: translateX(1.5rem); }
+    to { opacity: 1; transform: none; }
+}
+
+.cast-panel {
+    position: absolute;
+    top: 5.5rem;
+    right: 1.5rem;
+    bottom: 11.5rem;
+    z-index: 54;
+    width: 21rem;
+    max-width: calc(100vw - 3rem);
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 1rem;
+    border-radius: 1.1rem;
+    color: #fff;
+    background: rgba(8, 8, 18, 0.82);
+    backdrop-filter: blur(12px);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 1rem 2.5rem rgba(0, 0, 0, 0.5);
+    animation: dzmz-panel-in 0.3s ease;
+
+    .cast-heading {
+        font-size: 1.05rem;
+        font-weight: 800;
+    }
+
+    .cast-muted {
+        opacity: 0.7;
+        font-size: 0.9rem;
+    }
+
+    .cast-back {
+        align-self: flex-start;
+        padding: 0.3rem 0.7rem;
+        border: none;
+        border-radius: 1rem;
+        font-weight: 800;
+        cursor: pointer;
+        color: #fff;
+        background: rgba(255, 255, 255, 0.1);
+    }
+
+    .cast-list {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+
+        .cast-member {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.4rem;
+            border: none;
+            border-radius: 0.7rem;
+            text-align: left;
+            cursor: pointer;
+            color: #fff;
+            background: transparent;
+
+            &:hover {
+                background: rgba(255, 255, 255, 0.08);
+            }
+
+            .cast-photo {
+                flex: none;
+                width: 3rem;
+                height: 3rem;
+                border-radius: 50%;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                font-weight: 800;
+                background: var(--accent-background-color);
+                color: var(--accent-foreground-color, #000);
+
+                img {
+                    width: 100%;
+                    height: 100%;
+                    object-fit: cover;
+                }
+            }
+
+            .cast-text {
+                flex: 1;
+                min-width: 0;
+                display: flex;
+                flex-direction: column;
+
+                .cast-name {
+                    font-weight: 800;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+
+                .cast-role {
+                    font-size: 0.8rem;
+                    opacity: 0.7;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+            }
+
+            .cast-arrow {
+                opacity: 0.5;
+                font-size: 1.3rem;
+            }
+        }
+    }
+
+    .credit-grid {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 0.6rem;
+
+        .credit {
+            display: flex;
+            flex-direction: column;
+            gap: 0.25rem;
+            text-decoration: none;
+            color: #fff;
+
+            img,
+            .credit-blank {
+                width: 100%;
+                aspect-ratio: 2 / 3;
+                object-fit: cover;
+                border-radius: 0.4rem;
+                background: rgba(255, 255, 255, 0.08);
+            }
+
+            span {
+                font-size: 0.72rem;
+                font-weight: 700;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+
+            &:hover img {
+                box-shadow: 0 0 0 2px var(--accent-background-color);
+            }
+        }
+    }
+}

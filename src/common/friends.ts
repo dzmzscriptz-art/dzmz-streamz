@@ -10,6 +10,7 @@ import { createLocalStore } from './localStore';
 import { getFavorites } from './favorites';
 import { getRating } from './ratings';
 import { getCustomAvatar } from './customAvatar';
+import { getExtras } from './extras';
 import { getUsername, subscribeUsername } from './username';
 import { getParty, joinParty, loadPeer, subscribeParty } from './watchParty';
 
@@ -17,6 +18,8 @@ const PEER_PREFIX = 'dzmz-streamz-user-';
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const RETRY_MS = 45000;
 const MAX_AVATAR_CHARS = 90000;
+const MAX_SHOT_CHARS = 7 * 1024 * 1024;
+export const RECOMMEND_ACK_EVENT = 'dzmz-recommend-ack';
 
 export type Friend = { id: string, name: string, avatar: string | null, addedAt: number };
 export type FriendRequest = { id: string, name: string, avatar?: string | null, at: number };
@@ -24,8 +27,12 @@ export type CodeLookup = { status: 'found', name: string, avatar: string | null 
 export type SharedFavorite = { id: string, type: string, name: string, poster: string | null, releaseInfo: string | null, rating: number | null };
 export type FriendFavorites = { status: 'loading' | 'ready' | 'hidden' | 'offline', items: SharedFavorite[], at: number };
 export type Presence = { online: boolean, party: string | null, watching: string | null };
+export type SharedTitle = { id: string, type: string, name: string, poster: string | null };
+export type SharedShot = { mime: 'image/jpeg' | 'image/png' | 'image/gif', data: string, title: string };
 export type FriendNotice =
     | { kind: 'invite', id: string, from: string, fromName: string, code: string }
+    | { kind: 'recommend', id: string, from: string, fromName: string, item: SharedTitle }
+    | { kind: 'shot', id: string, from: string, fromName: string, shot: SharedShot }
     | { kind: 'request', id: string, from: string, fromName: string }
     | { kind: 'accepted', id: string, from: string, fromName: string };
 
@@ -41,7 +48,10 @@ type Wire =
     | { t: 'invite', code: string }
     | { t: 'fav-req' }
     | { t: 'favs', items: SharedFavorite[] }
-    | { t: 'favs-hidden' };
+    | { t: 'favs-hidden' }
+    | { t: 'recommend', item: SharedTitle }
+    | { t: 'recommend-ack', ok: boolean }
+    | { t: 'shot', shot: SharedShot };
 
 const makeId = () => Array.from({ length: 8 }, () => CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)]).join('');
 
@@ -102,7 +112,7 @@ const setPresence = (id: string, patch: Partial<Presence>) => {
     setLive({ presence: { ...live.presence, [id]: { ...current, ...patch } } });
 };
 const pushNotice = (notice: FriendNotice) => {
-    const notices = live.notices.filter((entry) => !(entry.kind === notice.kind && entry.from === notice.from)).concat(notice).slice(-6);
+    const notices = live.notices.filter((entry) => !(entry.kind === notice.kind && entry.from === notice.from && notice.kind !== 'recommend')).concat(notice).slice(-6);
     setLive({ notices });
 };
 export const dismissNotice = (id: string) => setLive({ notices: live.notices.filter((notice) => notice.id !== id) });
@@ -235,6 +245,33 @@ const handle = (id: string, message: Wire) => {
                 setLive({ favorites: { ...live.favorites, [id]: { status: 'ready', items: message.items, at: Date.now() } } });
             }
             break;
+        case 'recommend': {
+            if (!isFriend(id) || !message.item || typeof message.item.id !== 'string') break;
+            const allowed = getExtras().recommendFriends;
+            sendTo(id, { t: 'recommend-ack', ok: allowed });
+            if (!allowed) break;
+            const friend = friendsStore.get().find((entry) => entry.id === id);
+            const item: SharedTitle = {
+                id: String(message.item.id).slice(0, 80),
+                type: String(message.item.type || 'movie').slice(0, 20),
+                name: String(message.item.name || 'Something').slice(0, 120),
+                poster: typeof message.item.poster === 'string' && /^https?:/.test(message.item.poster) ? message.item.poster : null,
+            };
+            pushNotice({ kind: 'recommend', id: uid(), from: id, fromName: friend?.name ?? 'A friend', item });
+            break;
+        }
+        case 'recommend-ack': {
+            const friend = friendsStore.get().find((entry) => entry.id === id);
+            window.dispatchEvent(new CustomEvent(RECOMMEND_ACK_EVENT, { detail: { name: friend?.name ?? 'Your friend', ok: message.ok === true } }));
+            break;
+        }
+        case 'shot': {
+            if (!isFriend(id) || !message.shot || typeof message.shot.data !== 'string') break;
+            if (!/^data:image\/(jpeg|png|gif);base64,/.test(message.shot.data) || message.shot.data.length > MAX_SHOT_CHARS) break;
+            const friend = friendsStore.get().find((entry) => entry.id === id);
+            pushNotice({ kind: 'shot', id: uid(), from: id, fromName: friend?.name ?? 'A friend', shot: { mime: message.shot.mime, data: message.shot.data, title: String(message.shot.title || '').slice(0, 120) } });
+            break;
+        }
         case 'favs-hidden':
             if (isFriend(id)) setLive({ favorites: { ...live.favorites, [id]: { status: 'hidden', items: [], at: Date.now() } } });
             break;
@@ -480,6 +517,21 @@ export const requestFavorites = (id: string) => {
     setLive({ favorites: { ...live.favorites, [id]: { status: 'loading', items: live.favorites[id]?.items ?? [], at: live.favorites[id]?.at ?? 0 } } });
     sendRaw(connection, { t: 'fav-req' });
 };
+
+// 'sent' = delivered now; 'queued' = they are offline, it goes when they open DZMZ STREAMZ
+export const recommendToFriend = (id: string, item: SharedTitle): 'sent' | 'queued' => {
+    const message: Wire = { t: 'recommend', item };
+    if (sendRaw(connections.get(id), message)) return 'sent';
+    sendTo(id, message);
+    return 'queued';
+};
+
+export const sendShotToFriend = (id: string, shot: SharedShot): 'sent' | 'offline' | 'too-big' => {
+    if (shot.data.length > MAX_SHOT_CHARS) return 'too-big';
+    return sendRaw(connections.get(id), { t: 'shot', shot }) ? 'sent' : 'offline';
+};
+
+export const isFriendOnline = (id: string) => Boolean(connections.get(id)?.open);
 
 export const joinFriendParty = (code: string) => {
     joinParty(code);
