@@ -3,9 +3,19 @@ import { ACHIEVEMENTS, ACHIEVEMENT_EVENT, type Achievement } from 'stremio/commo
 import { playChime } from 'stremio/common/sfx';
 import styles from './DzmzExtras.less';
 
+const inPlayer = () => /^#\/player(\/|$|\?)/.test(window.location.hash);
+
 // "Achievement unlocked!" banner, shown one at a time.
+// Never during a movie: anything earned while watching waits until you leave the player.
 const AchievementToast = () => {
     const [queue, setQueue] = useState<Achievement[]>([]);
+    const [watching, setWatching] = useState(inPlayer);
+
+    useEffect(() => {
+        const update = () => setWatching(inPlayer());
+        window.addEventListener('hashchange', update);
+        return () => window.removeEventListener('hashchange', update);
+    }, []);
 
     useEffect(() => {
         const onUnlocked = (event: Event) => {
@@ -17,7 +27,7 @@ const AchievementToast = () => {
         return () => window.removeEventListener(ACHIEVEMENT_EVENT, onUnlocked);
     }, []);
 
-    const current = queue[0] ?? null;
+    const current = watching ? null : queue[0] ?? null;
     useEffect(() => {
         if (!current) return;
         playChime();

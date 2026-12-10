@@ -1,7 +1,9 @@
 @keyframes party-float {
     0% { transform: translate(0, 0) scale(0.6); opacity: 0; }
-    12% { transform: translate(calc(var(--drift) * 0.1), -8vh) scale(1.15); opacity: 1; }
-    100% { transform: translate(var(--drift), -78vh) scale(1); opacity: 0; }
+    10% { transform: translate(calc(var(--drift) * 0.1), -6vh) scale(1.25); opacity: 1; }
+    22% { transform: translate(calc(var(--drift) * 0.2), -14vh) scale(1); opacity: 1; }
+    80% { opacity: 1; }
+    100% { transform: translate(var(--drift), -70vh) scale(0.9); opacity: 0; }
 }
 
 @keyframes party-pulse {
@@ -23,8 +25,8 @@
         flex-direction: column;
         align-items: center;
         overflow: visible;
-        animation: party-float 3.1s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
-        filter: drop-shadow(0 0.3rem 0.8rem rgba(0, 0, 0, 0.5));
+        animation: party-float 3.6s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+        filter: drop-shadow(0 0.4rem 1.2rem rgba(0, 0, 0, 0.7));
 
         .emoji {
             overflow: visible;
@@ -32,10 +34,10 @@
         }
 
         .who {
-            margin-top: 0.2rem;
-            padding: 0.1rem 0.5rem;
+            margin-top: 0.4rem;
+            padding: 0.2rem 0.8rem;
             border-radius: 1rem;
-            font-size: 0.75rem;
+            font-size: max(1rem, 1.8vh);
             font-weight: 700;
             color: #fff;
             background: rgba(0, 0, 0, 0.55);
@@ -51,11 +53,11 @@
     overflow: visible;
 
     .reaction-button {
-        width: 2.4rem;
-        height: 2.4rem;
+        width: 3rem;
+        height: 3rem;
         border: none;
         border-radius: 50%;
-        font-size: 1.35rem;
+        font-size: 1.8rem;
         line-height: 1;
         cursor: pointer;
         background: var(--surface-background-color);

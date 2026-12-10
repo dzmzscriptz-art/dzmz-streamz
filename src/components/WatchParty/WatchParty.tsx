@@ -25,7 +25,7 @@ type Flying = Reaction & { left: number, drift: number, size: number };
 export const ReactionRain = ({ className }: { className?: string }) => {
     const [flying, setFlying] = useState<Flying[]>([]);
     useEffect(() => onPartyReaction((reaction) => {
-        const item: Flying = { ...reaction, left: 8 + Math.random() * 84, drift: (Math.random() - 0.5) * 160, size: 2.2 + Math.random() * 1.6 };
+        const item: Flying = { ...reaction, left: 6 + Math.random() * 80, drift: (Math.random() - 0.5) * 160, size: 9 + Math.random() * 4 };
         setFlying((current) => current.concat(item).slice(-40));
         window.setTimeout(() => setFlying((current) => current.filter((entry) => entry.id !== item.id)), 3200);
     }), []);
@@ -35,7 +35,7 @@ export const ReactionRain = ({ className }: { className?: string }) => {
                 <div
                     key={item.id}
                     className={styles['flying']}
-                    style={{ left: `${item.left}%`, fontSize: `${item.size}rem`, ['--drift' as string]: `${item.drift}px` } as React.CSSProperties}
+                    style={{ left: `${item.left}%`, fontSize: `${item.size}vh`, ['--drift' as string]: `${item.drift}px` } as React.CSSProperties}
                 >
                     <span className={styles['emoji']}>{item.emoji}</span>
                     {item.name ? <span className={styles['who']}>{item.name}</span> : null}
