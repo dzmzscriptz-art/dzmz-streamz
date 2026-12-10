@@ -123,7 +123,7 @@ const EXTRA_THEMES: ExtraTheme[] = [
     withEffects(preset('tron', '⚡ Tron Grid', { backgroundPrimary: '#02070c', backgroundSecondary: '#04293a', foreground: '#e6fbff', accent: '#6fe3ff', action: '#ff9f1c' }), ['neon', 'synthwave']),
     withEffects(preset('vaporwave', '⚡ Vaporwave', { backgroundPrimary: '#1a0b2e', backgroundSecondary: '#2d1b69', foreground: '#fdf0ff', accent: '#ff71ce', action: '#01cdfe' }), ['neon', 'synthwave']),
     withEffects(preset('toxic', '⚡ Toxic', { backgroundPrimary: '#050803', backgroundSecondary: '#1f3300', foreground: '#f3ffe6', accent: '#b6ff00', action: '#39ff14' }), ['neon', 'glitch']),
-    withEffects(preset('ice-neon', 'DZMZ STREAMZ', { backgroundPrimary: '#030812', backgroundSecondary: '#0b2a4a', foreground: '#eef8ff', accent: '#7df9ff', action: '#b388ff' }), ['neon']),
+    withEffects(preset('ice-neon', 'DZMZ STREAMZ', { backgroundPrimary: '#030812', backgroundSecondary: '#0b2a4a', foreground: '#eef8ff', accent: '#5fe3ee', action: '#b388ff' }), ['neon']),
 
     // ---- dark ----
     preset('crimson', 'Crimson', { backgroundPrimary: '#0f0708', backgroundSecondary: '#3a0d14', foreground: '#f7f3f3', accent: '#e11d48', action: '#f43f5e' }),
