@@ -11,6 +11,8 @@ import {
     nowWatchingHref,
     setEveryoneControls,
     setMemberControl,
+    setReadyCheck,
+    setWaitForLaggers,
     setPartyName,
     useParty,
     usePartyName,
@@ -113,18 +115,38 @@ const Party = () => {
                                     <div className={styles['label']}>In the party ({party.members.length})</div>
                                     {
                                         party.role === 'host' ?
-                                            <label className={styles['everyone']}>
-                                                <input type={'checkbox'} checked={party.everyoneControls} onChange={(event) => setEveryoneControls(event.target.checked)} />
-                                                <span>Everyone can pause, play and skip</span>
-                                            </label>
+                                            <>
+                                                <label className={styles['everyone']}>
+                                                    <input type={'checkbox'} checked={party.everyoneControls} onChange={(event) => setEveryoneControls(event.target.checked)} />
+                                                    <span>Everyone can pause, play and skip</span>
+                                                </label>
+                                                <label className={styles['everyone']}>
+                                                    <input type={'checkbox'} checked={party.readyCheck} onChange={(event) => setReadyCheck(event.target.checked)} />
+                                                    <span>Ready check: wait for everyone to load, then 3-2-1</span>
+                                                </label>
+                                                <label className={styles['everyone']}>
+                                                    <input type={'checkbox'} checked={party.waitForLaggers} onChange={(event) => setWaitForLaggers(event.target.checked)} />
+                                                    <span>Pause everyone when someone is buffering</span>
+                                                </label>
+                                            </>
                                             :
-                                            null
+                                            <div className={styles['muted']}>
+                                                {party.readyCheck ? '✓ Ready check on' : 'Ready check off'} · {party.waitForLaggers ? '✓ waits for anyone buffering' : 'does not wait for buffering'}
+                                            </div>
                                     }
                                     <div className={styles['members']}>
                                         {party.members.map((member) => (
                                             <div key={member.id} className={styles['member']}>
                                                 <span className={styles['avatar']}>{(member.name || '?').slice(0, 1).toUpperCase()}</span>
                                                 <span className={styles['member-name']}>{member.name}{member.id === party.myId ? ' (you)' : ''}</span>
+                                                {
+                                                    member.videoKey ?
+                                                        <span className={styles['tag']} title={member.buffering ? 'Buffering' : member.ready ? 'Stream loaded' : 'Loading'}>
+                                                            {member.buffering ? '⏳' : member.ready ? '▶' : '…'}
+                                                        </span>
+                                                        :
+                                                        null
+                                                }
                                                 {member.host ? <span className={styles['tag']}>host</span> : null}
                                                 {
                                                     !member.host && party.role === 'host' && !party.everyoneControls ?

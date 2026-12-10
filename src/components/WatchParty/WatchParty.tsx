@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import classNames from 'classnames';
 import {
     REACTIONS,
@@ -13,7 +13,10 @@ import {
     shareNowWatching,
     useParty,
     canIControl,
+    getParty,
     onPartyDenied,
+    reportStatus,
+    setGate,
     releaseFromStream,
     releaseScore,
     type PartyRelease,
@@ -143,6 +146,7 @@ export const usePartyPlayerSync = (video: VideoLike, watching: Watching) => {
     const suppressUntil = useRef(0);
     const last = useRef<{ time: number | null, at: number, paused: boolean | null }>({ time: null, at: 0, paused: null });
     const askedFor = useRef('');
+    const gateDone = useRef(new Set<string>());
 
     // tell the party what is on
     const releaseLabel = watching?.release ? `${watching.release.infoHash}|${watching.release.filename}|${watching.release.label}` : '';
@@ -155,6 +159,14 @@ export const usePartyPlayerSync = (video: VideoLike, watching: Watching) => {
         if (!connected || !videoKey) return undefined;
         const offPlayback = onPartyPlayback((playback, heartbeat) => {
             if (playback.videoKey !== videoKey) return;
+            const gateNow = getParty().gate;
+            // the host waiting for me to finish buffering: keep loading, do not pause
+            if (playback.paused && gateNow && gateNow.phase === 'lag' && gateNow.waitingIds.includes(getParty().myId ?? '')) return;
+            // the host starting playback ends any hold
+            if (getParty().role === 'host' && !playback.paused && gateNow) {
+                gateDone.current.add(videoKey);
+                setGate(null);
+            }
             const current = videoRef.current;
             if (current.state.paused === null || current.state.time === null) return;
             suppressUntil.current = Date.now() + SUPPRESS_MS;
@@ -236,6 +248,8 @@ export const usePartyPlayerSync = (video: VideoLike, watching: Watching) => {
         if (!connected || !videoKey || party.role !== 'host') return undefined;
         const timer = window.setInterval(() => {
             const current = videoRef.current;
+            // no "keep playing" pings while everyone is being held
+            if (getParty().gate) return;
             if (current.state.paused === false && current.state.time !== null) {
                 sendPlayback({ videoKey, paused: false, time: current.state.time }, true);
             }
@@ -243,7 +257,199 @@ export const usePartyPlayerSync = (video: VideoLike, watching: Watching) => {
         return () => window.clearInterval(timer);
     }, [connected, videoKey, party.role]);
 
+    // ---------- ready check & waiting for people who are buffering ----------
+    const ready = video.state.time !== null && video.state.duration !== null && video.state.duration > 0;
+    const buffering = video.state.buffering === true;
+    useEffect(() => {
+        if (connected) reportStatus({ videoKey: videoKey || null, ready, buffering });
+    }, [connected, videoKey, ready, buffering]);
+    useEffect(() => () => reportStatus({ videoKey: null, ready: false, buffering: false }), []);
+
+    const isHost = party.role === 'host';
+    const gate = party.gate && party.gate.videoKey === videoKey ? party.gate : null;
+
+    // everyone else: hold still while the host holds
+    useEffect(() => {
+        if (!connected || isHost || !gate || !ready) return;
+        const current = videoRef.current;
+        const iAmWaitedFor = gate.phase === 'lag' && gate.waitingIds.includes(party.myId ?? '');
+        if ((gate.phase === 'waiting' || (gate.phase === 'lag' && !iAmWaitedFor)) && current.state.paused === false) {
+            suppressUntil.current = Date.now() + SUPPRESS_MS;
+            current.setPaused(true);
+        }
+        if (gate.phase === 'waiting' && current.state.time !== null && Math.abs(current.state.time - gate.time) > 2000) {
+            suppressUntil.current = Date.now() + SUPPRESS_MS;
+            current.setTime(gate.time);
+        }
+    }, [connected, isHost, gate?.phase, gate?.time, ready, video.state.paused]);
+
+    const countdownTimer = useRef(0);
+    const startCountdown = useCallback(() => {
+        const current = getParty().gate;
+        if (!current || current.phase === 'countdown') return;
+        setGate({ ...current, phase: 'countdown', waitingFor: [], waitingIds: [] });
+        window.clearTimeout(countdownTimer.current);
+        countdownTimer.current = window.setTimeout(() => {
+            const latest = getParty().gate;
+            if (!latest || latest.phase !== 'countdown') return;
+            gateDone.current.add(latest.videoKey);
+            setGate(null);
+            const player = videoRef.current;
+            suppressUntil.current = Date.now() + SUPPRESS_MS;
+            player.setPaused(false);
+            sendPlayback({ videoKey: latest.videoKey, paused: false, time: player.state.time ?? latest.time });
+        }, 3000);
+    }, []);
+    useEffect(() => () => window.clearTimeout(countdownTimer.current), []);
+
+    // host: hold at the start until everyone's stream has loaded
+    useEffect(() => {
+        if (!connected || !isHost || !videoKey || !ready || !party.readyCheck) return;
+        if (gateDone.current.has(videoKey) || getParty().gate) return;
+        const others = party.members.filter((member) => !member.host);
+        // only when the video starts with people already in the party (someone joining later just catches up)
+        if (others.length === 0) {
+            gateDone.current.add(videoKey);
+            return;
+        }
+        const current = videoRef.current;
+        const time = current.state.time ?? 0;
+        const notReady = others.filter((member) => !(member.videoKey === videoKey && member.ready));
+        setGate({ videoKey, phase: 'waiting', time, waitingFor: notReady.map((member) => member.name), waitingIds: notReady.map((member) => member.id) });
+        suppressUntil.current = Date.now() + SUPPRESS_MS;
+        if (current.state.paused === false) current.setPaused(true);
+        sendPlayback({ videoKey, paused: true, time });
+    }, [connected, isHost, videoKey, ready, party.readyCheck, party.members.length]);
+
+    // host: keep the list of who we are waiting for current, and start when nobody is left
+    useEffect(() => {
+        if (!isHost || !gate || gate.phase !== 'waiting') return;
+        const notReady = party.members.filter((member) => !member.host && !(member.videoKey === videoKey && member.ready));
+        if (notReady.length === 0) {
+            startCountdown();
+            return;
+        }
+        const names = notReady.map((member) => member.name);
+        if (names.join('|') !== gate.waitingFor.join('|')) {
+            setGate({ ...gate, waitingFor: names, waitingIds: notReady.map((member) => member.id) });
+        }
+    }, [isHost, party.members, gate, videoKey, startCountdown]);
+
+    // host: pressing play during a hold means "start now"
+    useEffect(() => {
+        if (!isHost || !gate || gate.phase === 'countdown' || video.state.paused !== false || Date.now() < suppressUntil.current) return;
+        gateDone.current.add(videoKey);
+        setGate(null);
+    }, [isHost, video.state.paused]);
+
+    // host: pause everyone while someone is buffering, carry on together when they are back
+    const lagSince = useRef(new Map<string, number>());
+    useEffect(() => {
+        if (!connected || !isHost || !videoKey || !party.waitForLaggers) return undefined;
+        const timer = window.setInterval(() => {
+            const now = Date.now();
+            const current = getParty();
+            const laggers = current.members.filter((member) => member.videoKey === videoKey && member.ready && member.buffering);
+            const since = lagSince.current;
+            laggers.forEach((member) => {
+                if (!since.has(member.id)) since.set(member.id, now);
+            });
+            Array.from(since.keys()).forEach((id) => {
+                if (!laggers.some((member) => member.id === id)) since.delete(id);
+            });
+            const stuck = laggers.filter((member) => now - (since.get(member.id) ?? now) > 1500);
+            const hold = current.gate;
+            const player = videoRef.current;
+            const hostIsStuck = stuck.some((member) => member.host);
+            if (!hold && stuck.length > 0 && player.state.time !== null && (player.state.paused === false || hostIsStuck)) {
+                // tell everyone first (so the person buffering is not paused), then pause
+                setGate({ videoKey, phase: 'lag', time: player.state.time, waitingFor: stuck.map((member) => member.name), waitingIds: stuck.map((member) => member.id) });
+                suppressUntil.current = now + SUPPRESS_MS;
+                if (!hostIsStuck && player.state.paused === false) player.setPaused(true);
+                sendPlayback({ videoKey, paused: true, time: player.state.time });
+            } else if (hold && hold.phase === 'lag') {
+                if (laggers.length === 0) {
+                    setGate(null);
+                    suppressUntil.current = now + SUPPRESS_MS;
+                    if (player.state.paused) player.setPaused(false);
+                    sendPlayback({ videoKey, paused: false, time: player.state.time ?? hold.time });
+                } else {
+                    const names = laggers.map((member) => member.name);
+                    if (names.join('|') !== hold.waitingFor.join('|')) {
+                        setGate({ ...hold, waitingFor: names, waitingIds: laggers.map((member) => member.id) });
+                    }
+                }
+            }
+        }, 500);
+        return () => window.clearInterval(timer);
+    }, [connected, isHost, videoKey, party.waitForLaggers]);
+
+    // buttons on the hold screen (host only)
+    useEffect(() => {
+        if (!isHost) return undefined;
+        const onStartNow = () => startCountdown();
+        const onStopWaiting = () => {
+            const hold = getParty().gate;
+            if (!hold) return;
+            gateDone.current.add(hold.videoKey);
+            setGate(null);
+            const player = videoRef.current;
+            suppressUntil.current = Date.now() + SUPPRESS_MS;
+            if (player.state.paused) player.setPaused(false);
+            sendPlayback({ videoKey: hold.videoKey, paused: false, time: player.state.time ?? hold.time });
+        };
+        window.addEventListener(START_NOW_EVENT, onStartNow);
+        window.addEventListener(STOP_WAITING_EVENT, onStopWaiting);
+        return () => {
+            window.removeEventListener(START_NOW_EVENT, onStartNow);
+            window.removeEventListener(STOP_WAITING_EVENT, onStopWaiting);
+        };
+    }, [isHost, startCountdown]);
+
     return connected;
+};
+
+const START_NOW_EVENT = 'dzmz-party-start-now';
+const STOP_WAITING_EVENT = 'dzmz-party-stop-waiting';
+
+// the big "waiting for everyone / 3-2-1 / waiting for Jay" screen
+const PartyHold = () => {
+    const party = useParty();
+    const gate = party.gate;
+    const [count, setCount] = useState(3);
+    useEffect(() => {
+        if (gate?.phase !== 'countdown') return undefined;
+        const started = Date.now();
+        setCount(3);
+        const timer = window.setInterval(() => setCount(Math.max(1, 3 - Math.floor((Date.now() - started) / 1000))), 200);
+        return () => window.clearInterval(timer);
+    }, [gate?.phase]);
+    if (!gate) return null;
+    const isHost = party.role === 'host';
+    if (gate.phase === 'countdown') {
+        return <div className={styles['hold-countdown']} key={count}>{count}</div>;
+    }
+    const total = party.members.filter((member) => !member.host).length;
+    return (
+        <div className={styles['hold']}>
+            {
+                gate.phase === 'waiting' ?
+                    <>
+                        <div className={styles['hold-title']}>Waiting for everyone to load…</div>
+                        <div className={styles['hold-count']}>{Math.max(0, total - gate.waitingFor.length)}/{total} ready</div>
+                        {gate.waitingFor.length > 0 ? <div className={styles['hold-names']}>⏳ {gate.waitingFor.join(', ')}</div> : null}
+                        <div className={styles['hold-note']}>It starts for everyone together with a 3-2-1.</div>
+                        {isHost ? <button type={'button'} className={styles['hold-button']} onClick={() => window.dispatchEvent(new Event(START_NOW_EVENT))}>Start anyway</button> : null}
+                    </>
+                    :
+                    <>
+                        <div className={styles['hold-title']}>Waiting for {gate.waitingFor.join(', ') || 'someone'}…</div>
+                        <div className={styles['hold-note']}>{gate.waitingIds.includes(party.myId ?? '') ? 'Your stream is catching up - everyone is waiting for you.' : 'Their stream is buffering. Everyone carries on together when it is back.'}</div>
+                        {isHost ? <button type={'button'} className={styles['hold-button']} onClick={() => window.dispatchEvent(new Event(STOP_WAITING_EVENT))}>Don't wait</button> : null}
+                    </>
+            }
+        </div>
+    );
 };
 
 // the party button + chat inside the player
@@ -271,6 +477,7 @@ export const PlayerPartyOverlay = ({ className, controlsHidden }: { className?: 
         <>
             {view.hideReactions ? null : <ReactionRain className={className} />}
             {noControl ? <div className={styles['no-control']}>🔒 The host controls pause and skip in this party</div> : null}
+            <PartyHold />
             <div className={classNames(styles['player-party'], { [styles['faded']]: controlsHidden && !open })}>
                 {
                     open ?

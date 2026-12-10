@@ -11,7 +11,19 @@ const ID_PREFIX = 'dzmz-streamz-party-';
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const MAX_MESSAGES = 150;
 
-export type PartyMember = { id: string, name: string, host: boolean, canControl: boolean };
+export type PartyMember = {
+    id: string,
+    name: string,
+    host: boolean,
+    canControl: boolean,
+    // what their player is doing: which video, loaded yet, buffering now
+    videoKey?: string | null,
+    ready?: boolean,
+    buffering?: boolean,
+};
+// the host holding everyone: before starting (ready check), counting down, or waiting for someone buffering
+export type PartyGate = { videoKey: string, phase: 'waiting' | 'countdown' | 'lag', time: number, waitingFor: string[], waitingIds: string[] };
+export type PlayerStatus = { videoKey: string | null, ready: boolean, buffering: boolean };
 export type PartyMessage = { id: string, name: string, text: string, at: number, system?: boolean };
 // which release is playing - never the link itself, so nobody's debrid account is shared
 export type PartyRelease = {
@@ -38,11 +50,16 @@ export type PartyState = {
     // this PC's id in the party, and whether everyone may pause/skip (host's choice)
     myId: string | null,
     everyoneControls: boolean,
+    gate: PartyGate | null,
+    readyCheck: boolean,
+    waitForLaggers: boolean,
 };
 
 type Wire =
     | { t: 'hello', name: string }
-    | { t: 'members', members: PartyMember[], everyone?: boolean }
+    | { t: 'members', members: PartyMember[], everyone?: boolean, readyCheck?: boolean, waitForLaggers?: boolean }
+    | { t: 'status', status: PlayerStatus }
+    | { t: 'gate', gate: PartyGate | null }
     | { t: 'denied' }
     | { t: 'chat', message: PartyMessage }
     | { t: 'react', reaction: Reaction }
@@ -50,7 +67,7 @@ type Wire =
     | { t: 'play', playback: Playback, heartbeat?: boolean }
     | { t: 'sync-req', videoKey: string };
 
-const INITIAL: PartyState = { status: 'idle', role: null, code: null, error: null, members: [], messages: [], nowWatching: null, unread: 0, myId: null, everyoneControls: false };
+const INITIAL: PartyState = { status: 'idle', role: null, code: null, error: null, members: [], messages: [], nowWatching: null, unread: 0, myId: null, everyoneControls: false, gate: null, readyCheck: true, waitForLaggers: false };
 
 let state: PartyState = INITIAL;
 const listeners = new Set<() => void>();
@@ -125,15 +142,26 @@ let everyoneControls = false;
 const allowedControllers = new Set<string>();
 const guestCanControl = (id: string) => everyoneControls || allowedControllers.has(id);
 
+// the host's two options
+let readyCheck = true;
+let waitForLaggers = false;
+// every player's status, as the host knows it ('host' = the host's own)
+const statuses = new Map<string, PlayerStatus>();
+
+const withStatus = (id: string) => {
+    const status = statuses.get(id);
+    return { videoKey: status?.videoKey ?? null, ready: status?.ready === true, buffering: status?.buffering === true };
+};
+
 const memberList = (): PartyMember[] => [
-    { id: 'host', name: myName(), host: true, canControl: true },
-    ...Array.from(guests.entries()).map(([id, guest]) => ({ id, name: guest.name, host: false, canControl: guestCanControl(id) })),
+    { id: 'host', name: myName(), host: true, canControl: true, ...withStatus('host') },
+    ...Array.from(guests.entries()).map(([id, guest]) => ({ id, name: guest.name, host: false, canControl: guestCanControl(id), ...withStatus(id) })),
 ];
 
 const shareMembers = () => {
     const members = memberList();
-    setState({ members, everyoneControls });
-    broadcast({ t: 'members', members, everyone: everyoneControls });
+    setState({ members, everyoneControls, readyCheck, waitForLaggers });
+    broadcast({ t: 'members', members, everyone: everyoneControls, readyCheck, waitForLaggers });
 };
 
 const sendTo = (connection: any, message: Wire) => {
@@ -153,7 +181,15 @@ const broadcast = (message: Wire, except?: string) => {
 const apply = (message: Wire) => {
     switch (message.t) {
         case 'members':
-            setState({ members: message.members, everyoneControls: message.everyone === true });
+            setState({
+                members: message.members,
+                everyoneControls: message.everyone === true,
+                readyCheck: message.readyCheck !== false,
+                waitForLaggers: message.waitForLaggers === true,
+            });
+            break;
+        case 'gate':
+            setState({ gate: message.gate ?? null });
             break;
         case 'denied':
             deniedListeners.forEach((listener) => listener());
@@ -245,6 +281,8 @@ const reset = () => {
 export const leaveParty = () => {
     everyoneControls = false;
     allowedControllers.clear();
+    statuses.clear();
+    lastStatusKey = '';
     reset();
     setState(INITIAL);
 };
@@ -254,6 +292,8 @@ export const createParty = async () => {
     reset();
     everyoneControls = false;
     allowedControllers.clear();
+    statuses.clear();
+    lastStatusKey = '';
     const code = makeCode();
     setState({ ...INITIAL, status: 'connecting', role: 'host', code });
     try {
@@ -276,13 +316,22 @@ export const createParty = async () => {
                 guests.set(id, { connection, name: String(message.name || 'Guest').slice(0, 24) });
                 shareMembers();
                 if (state.nowWatching) sendTo(connection, { t: 'watch', now: state.nowWatching });
+                if (state.gate) sendTo(connection, { t: 'gate', gate: state.gate });
                 state.messages.slice(-30).filter((entry) => !entry.system).forEach((entry) => sendTo(connection, { t: 'chat', message: entry }));
                 const join: PartyMessage = { id: uid(), name: '', text: `${guests.get(id)!.name} joined`, at: Date.now(), system: true };
                 addMessage(join);
                 broadcast({ t: 'chat', message: join }, id);
                 return;
             }
-            if (message.t === 'members' || message.t === 'denied') return;
+            if (message.t === 'members' || message.t === 'denied' || message.t === 'gate') return;
+            if (message.t === 'status') {
+                const status = message.status;
+                if (status && typeof status === 'object') {
+                    statuses.set(id, { videoKey: typeof status.videoKey === 'string' ? status.videoKey : null, ready: status.ready === true, buffering: status.buffering === true });
+                    shareMembers();
+                }
+                return;
+            }
             // pausing / skipping for everyone needs the host's permission
             if (message.t === 'play' && !guestCanControl(id)) {
                 sendTo(connection, { t: 'denied' });
@@ -296,6 +345,7 @@ export const createParty = async () => {
             if (!guest) return;
             guests.delete(id);
             allowedControllers.delete(id);
+            statuses.delete(id);
             shareMembers();
             const left: PartyMessage = { id: uid(), name: '', text: `${guest.name} left`, at: Date.now(), system: true };
             addMessage(left);
@@ -320,6 +370,7 @@ export const joinParty = async (rawCode: string) => {
     }
     if (state.status === 'connecting') return;
     reset();
+    lastStatusKey = '';
     setState({ ...INITIAL, status: 'connecting', role: 'guest', code });
     try {
         const Peer = await loadPeer();
@@ -424,6 +475,42 @@ export const setMemberControl = (id: string, value: boolean) => {
     if (state.role !== 'host' || !guests.has(id)) return;
     if (value) allowedControllers.add(id);
     else allowedControllers.delete(id);
+    shareMembers();
+};
+
+// ---------- ready check / waiting for people who are buffering ----------
+
+let lastStatusKey = '';
+// every player tells the host what it is doing (the host keeps its own)
+export const reportStatus = (status: PlayerStatus) => {
+    if (state.status !== 'connected') return;
+    const key = `${status.videoKey}|${status.ready}|${status.buffering}`;
+    if (key === lastStatusKey) return;
+    lastStatusKey = key;
+    if (state.role === 'host') {
+        statuses.set('host', status);
+        shareMembers();
+    } else {
+        sendTo(hostConnection, { t: 'status', status });
+    }
+};
+
+// host only
+export const setGate = (gate: PartyGate | null) => {
+    if (state.role !== 'host') return;
+    setState({ gate });
+    broadcast({ t: 'gate', gate });
+};
+
+export const setReadyCheck = (value: boolean) => {
+    if (state.role !== 'host') return;
+    readyCheck = value;
+    shareMembers();
+};
+
+export const setWaitForLaggers = (value: boolean) => {
+    if (state.role !== 'host') return;
+    waitForLaggers = value;
     shareMembers();
 };
 
