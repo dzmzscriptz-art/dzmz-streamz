@@ -23,6 +23,11 @@ public static class DzmzWindow
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr hwnd);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateSolidBrush(uint color);
+    [DllImport("user32.dll", EntryPoint = "SetClassLongPtrW")] static extern IntPtr SetClassLongPtr64(IntPtr hwnd, int index, IntPtr value);
+    [DllImport("user32.dll", EntryPoint = "SetClassLongW")] static extern uint SetClassLong32(IntPtr hwnd, int index, uint value);
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+    [DllImport("user32.dll")] static extern bool InvalidateRect(IntPtr hwnd, IntPtr rect, bool erase);
     [DllImport("shell32.dll")] static extern int SHGetPropertyStoreForWindow(IntPtr hwnd, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore store);
 
     [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -144,6 +149,18 @@ public static class DzmzWindow
 
             if (!done.Contains(hwnd))
             {
+                // paint the window's own background dark (not Windows' light grey), so nothing
+                // light shows before the page has drawn; dark title bar too
+                try
+                {
+                    IntPtr brush = CreateSolidBrush(0x00140A0A); // 0x00BBGGRR = #0a0a14
+                    if (IntPtr.Size == 8) SetClassLongPtr64(hwnd, -10, brush); // GCLP_HBRBACKGROUND
+                    else SetClassLong32(hwnd, -10, (uint)brush.ToInt32());
+                    int on = 1;
+                    DwmSetWindowAttribute(hwnd, 20, ref on, 4); // DWMWA_USE_IMMERSIVE_DARK_MODE
+                    InvalidateRect(hwnd, IntPtr.Zero, true);
+                }
+                catch { }
                 if (bigIcon != IntPtr.Zero) SendMessage(hwnd, WM_SETICON, (IntPtr)1, bigIcon);
                 if (smallIcon != IntPtr.Zero) SendMessage(hwnd, WM_SETICON, (IntPtr)0, smallIcon);
                 try

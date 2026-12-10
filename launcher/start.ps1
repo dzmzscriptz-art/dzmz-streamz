@@ -329,7 +329,8 @@ try {
                 # Show the window once it's branded (or after 4 s regardless), and keep
                 # trying until it is really on screen - Stremio sometimes ignores the
                 # first request while it is still starting up.
-                $pageReady = (Test-Path $ReadyFile) -or (Get-Date) -gt $firstSeen.AddSeconds(15)
+                $readyAge = if (Test-Path $ReadyFile) { ((Get-Date) - (Get-Item $ReadyFile).LastWriteTime).TotalMilliseconds } else { -1 }
+                $pageReady = $readyAge -ge 600 -or (Get-Date) -gt $firstSeen.AddSeconds(15)
                 if (-not $shown -and $pageReady -and ($branded -or (Get-Date) -gt $firstSeen.AddSeconds(4)) -and (Get-Date) -ge $nextShowAttempt) {
                     $showAttempts++
                     try { [void][DzmzWindow]::Show($ids, 'DZMZ STREAMZ') } catch { Log "Show failed: $_" }
