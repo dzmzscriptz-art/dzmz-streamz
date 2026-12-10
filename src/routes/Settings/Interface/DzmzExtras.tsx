@@ -1,6 +1,6 @@
 import React from 'react';
 import { MultiselectMenu, Toggle } from 'stremio/components';
-import { setExtras, useExtras } from 'stremio/common/extras';
+import { WALL_STYLES, setExtras, useExtras, type WallStyle } from 'stremio/common/extras';
 import { playWhoosh } from 'stremio/common/sfx';
 import { Group, Row } from '../components';
 
@@ -23,9 +23,27 @@ const DzmzExtras = () => {
                         }} />
                     </Row>
             }
-            <Row rowId={'extrasWall'} label={'Live poster wall on the Board'} description={'A moving 3D wall of posters behind the home page that leans with your mouse.'}>
-                <Toggle aria-label={'Live poster wall'} checked={extras.liveWall} onClick={() => setExtras({ liveWall: !extras.liveWall })} />
+            <Row rowId={'extrasWall'} label={'Live wallpaper on the Board'} description={'A moving background behind the home page. Pick a style below.'}>
+                <Toggle aria-label={'Live wallpaper'} checked={extras.liveWall} onClick={() => setExtras({ liveWall: !extras.liveWall })} />
             </Row>
+            {
+                extras.liveWall &&
+                    <Row rowId={'extrasWallStyle'} label={'Wallpaper style'} control={'wide'}>
+                        <MultiselectMenu
+                            className={'multiselect'}
+                            portal={true}
+                            options={WALL_STYLES}
+                            value={extras.wallStyle}
+                            onSelect={(value: string) => setExtras({ wallStyle: value as WallStyle })}
+                        />
+                    </Row>
+            }
+            {
+                extras.liveWall &&
+                    <Row rowId={'extrasWallMouse'} label={'Follow the mouse'} description={'The wallpaper leans and shifts as you move your mouse. Turn off to keep it still.'}>
+                        <Toggle aria-label={'Wallpaper follows the mouse'} checked={extras.wallFollowMouse} onClick={() => setExtras({ wallFollowMouse: !extras.wallFollowMouse })} />
+                    </Row>
+            }
             <Row rowId={'extrasBinge'} label={'Binge mode'} description={'Skips intros when the timing is known, and jumps to the next episode with a countdown when the credits start.'}>
                 <Toggle aria-label={'Binge mode'} checked={extras.binge} onClick={() => setExtras({ binge: !extras.binge })} />
             </Row>

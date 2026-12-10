@@ -25,7 +25,7 @@
 .primary {
     border: none;
     color: #fff;
-    background: var(--primary-accent-color, #7b5bf5);
+    background: var(--accent-background-color);
 
     &:disabled {
         opacity: 0.45;
@@ -56,7 +56,7 @@
     background: rgba(0, 0, 0, 0.25);
 
     &:focus {
-        border-color: var(--primary-accent-color, #7b5bf5);
+        border-color: var(--accent-background-color);
     }
 }
 
@@ -148,7 +148,7 @@
         color: #fff;
         background: rgba(14, 12, 28, 0.94);
         backdrop-filter: blur(10px);
-        box-shadow: 0 0 0 1px var(--primary-accent-color, #7b5bf5), 0 1rem 2rem rgba(0, 0, 0, 0.5);
+        box-shadow: 0 0 0 1px var(--accent-background-color), 0 1rem 2rem rgba(0, 0, 0, 0.5);
         animation: notice-in 0.35s cubic-bezier(0.2, 0.8, 0.3, 1);
 
         .notice-icon {
@@ -184,7 +184,7 @@
     padding: 1.4rem;
     border-radius: 1.2rem;
     color: var(--foreground-color-primary, #fff);
-    background: var(--overlay-color, rgba(255, 255, 255, 0.05));
+    background: var(--surface-background-color);
     border: 1px solid rgba(255, 255, 255, 0.08);
     overflow: visible;
 
@@ -237,7 +237,7 @@
             font-size: 1.6rem;
             font-weight: 900;
             letter-spacing: 0.15em;
-            color: var(--primary-accent-color, #7b5bf5);
+            color: var(--accent-background-color);
             overflow: visible;
         }
 
@@ -261,7 +261,7 @@
             input {
                 width: 1.1rem;
                 height: 1.1rem;
-                accent-color: var(--primary-accent-color, #7b5bf5);
+                accent-color: var(--accent-background-color);
             }
         }
     }
@@ -312,7 +312,7 @@
                 align-items: center;
                 justify-content: center;
                 font-weight: 800;
-                background: var(--primary-accent-color, #7b5bf5);
+                background: var(--accent-background-color);
                 overflow: visible;
 
                 img {
@@ -412,7 +412,7 @@
         border-radius: 1.2rem;
         color: var(--foreground-color-primary, #fff);
         background: rgba(16, 14, 30, 0.97);
-        box-shadow: 0 0 0 1px var(--primary-accent-color, #7b5bf5), 0 2rem 4rem rgba(0, 0, 0, 0.6);
+        box-shadow: 0 0 0 1px var(--accent-background-color), 0 2rem 4rem rgba(0, 0, 0, 0.6);
 
         .modal-header {
             display: flex;
@@ -478,7 +478,7 @@
 
                 &:hover .fav-poster {
                     transform: translateY(-3px);
-                    box-shadow: 0 0 0 2px var(--primary-accent-color, #7b5bf5);
+                    box-shadow: 0 0 0 2px var(--accent-background-color);
                 }
 
                 .fav-name {
@@ -503,7 +503,7 @@
     justify-content: center;
     font-weight: 800;
     color: #fff;
-    background: var(--primary-accent-color, #7b5bf5);
+    background: var(--accent-background-color);
     overflow: hidden;
 
     img {
@@ -529,7 +529,7 @@
         width: 3.2rem;
         height: 3.2rem;
         font-size: 1.3rem;
-        box-shadow: 0 0 0 2px var(--primary-accent-color, #7b5bf5);
+        box-shadow: 0 0 0 2px var(--accent-background-color);
     }
 
     .lookup-name {

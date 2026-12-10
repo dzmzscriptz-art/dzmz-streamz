@@ -269,8 +269,210 @@
     to { transform: translateY(0); }
 }
 
+// flat version: straight-on, drifting with the mouse instead of leaning
+.wall .wall-grid.flat {
+    top: -30%;
+    left: -10%;
+    width: 120%;
+    height: 160%;
+    transform: translate(var(--wall-shift-x, 0px), var(--wall-shift-y, 0px));
+    opacity: 0.45;
+}
+
+// spinning carousel
+.wall-carousel {
+    perspective: 1600px;
+
+    .carousel-stage {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transform-style: preserve-3d;
+        transform: translateX(var(--carousel-shift, 0px)) rotateX(var(--carousel-tilt, -8deg));
+        --carousel-radius: 46vw;
+
+        .carousel-ring {
+            position: relative;
+            width: 13vw;
+            height: 19.5vw;
+            transform-style: preserve-3d;
+            animation: carousel-spin 90s linear infinite;
+
+            .carousel-item {
+                position: absolute;
+                inset: 0;
+                width: 100%;
+                height: 100%;
+                object-fit: cover;
+                border-radius: 1rem;
+                opacity: 0.75;
+                backface-visibility: hidden;
+                box-shadow: 0 0 2.5rem color-mix(in srgb, var(--accent-background-color) 35%, transparent);
+            }
+        }
+    }
+}
+
+@keyframes carousel-spin {
+    from { transform: rotateY(0deg); }
+    to { transform: rotateY(-360deg); }
+}
+
+// falling posters
+.wall-rain {
+    .rain {
+        position: absolute;
+        inset: 0;
+
+        .rain-drop {
+            position: absolute;
+            top: -30%;
+            aspect-ratio: 2 / 3;
+            object-fit: cover;
+            border-radius: 0.6rem;
+            box-shadow: 0 0.8rem 2rem rgba(0, 0, 0, 0.6);
+            animation-name: rain-fall;
+            animation-timing-function: linear;
+            animation-iteration-count: infinite;
+            translate: calc(var(--rain-x, 0) * var(--depth, 0.5) * -90px) calc(var(--rain-y, 0) * var(--depth, 0.5) * -60px);
+        }
+    }
+}
+
+@keyframes rain-fall {
+    from { transform: translateY(0) rotate(-6deg); }
+    to { transform: translateY(170vh) rotate(8deg); }
+}
+
+// movie scenes slideshow
+.wall-backdrops {
+    .backdrops {
+        position: absolute;
+        inset: -40px;
+        translate: var(--pan-x, 0px) var(--pan-y, 0px);
+
+        .backdrop {
+            position: absolute;
+            inset: 0;
+            background-size: cover;
+            background-position: center;
+            opacity: 0;
+
+            &.in {
+                animation: backdrop-in 2.4s ease forwards, backdrop-zoom 12s ease-out forwards;
+            }
+
+            &.alt.in {
+                animation: backdrop-in 2.4s ease forwards, backdrop-zoom-alt 12s ease-out forwards;
+            }
+
+            &.out {
+                opacity: 0.6;
+                animation: backdrop-out 2.4s ease forwards;
+            }
+        }
+    }
+}
+
+@keyframes backdrop-in {
+    from { opacity: 0; }
+    to { opacity: 0.6; }
+}
+
+@keyframes backdrop-out {
+    from { opacity: 0.6; }
+    to { opacity: 0; }
+}
+
+@keyframes backdrop-zoom {
+    from { transform: scale(1.02) translate(0, 0); }
+    to { transform: scale(1.14) translate(-2%, -1%); }
+}
+
+@keyframes backdrop-zoom-alt {
+    from { transform: scale(1.14) translate(-2%, 1%); }
+    to { transform: scale(1.02) translate(1%, 0); }
+}
+
+// starfield
+.wall-starfield .starfield {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0.85;
+}
+
+// aurora
+.wall-aurora {
+    .aurora {
+        position: absolute;
+        inset: -20%;
+        filter: blur(70px) saturate(1.3);
+        translate: var(--aurora-x, 0px) var(--aurora-y, 0px);
+
+        .aurora-blob {
+            position: absolute;
+            width: 55%;
+            height: 55%;
+            border-radius: 50%;
+            opacity: 0.55;
+            mix-blend-mode: screen;
+
+            &.one {
+                left: 5%;
+                top: 10%;
+                background: var(--accent-background-color);
+                animation: aurora-a 26s ease-in-out infinite alternate;
+            }
+
+            &.two {
+                right: 5%;
+                top: 25%;
+                background: var(--action-background-color);
+                animation: aurora-b 32s ease-in-out infinite alternate;
+            }
+
+            &.three {
+                left: 30%;
+                bottom: 0;
+                background: var(--background-color-secondary);
+                opacity: 0.9;
+                animation: aurora-c 38s ease-in-out infinite alternate;
+            }
+        }
+
+        .aurora-grain {
+            position: absolute;
+            inset: 0;
+            opacity: 0.08;
+            background-image: repeating-radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.5) 0 1px, transparent 1px 3px);
+        }
+    }
+}
+
+@keyframes aurora-a {
+    from { transform: translate(0, 0) scale(1); }
+    to { transform: translate(25%, 20%) scale(1.3); }
+}
+
+@keyframes aurora-b {
+    from { transform: translate(0, 0) scale(1.1); }
+    to { transform: translate(-30%, 15%) scale(0.85); }
+}
+
+@keyframes aurora-c {
+    from { transform: translate(0, 0) scale(0.9); }
+    to { transform: translate(10%, -30%) scale(1.25); }
+}
+
 @media (prefers-reduced-motion: reduce) {
-    .wall .wall-grid .wall-column {
+    .wall .wall-grid .wall-column,
+    .wall-carousel .carousel-stage .carousel-ring,
+    .wall-rain .rain .rain-drop,
+    .wall-aurora .aurora .aurora-blob {
         animation: none;
     }
 }
