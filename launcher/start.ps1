@@ -316,41 +316,15 @@ try {
         }
         $appArgs = @("--webui-url=$AppUrl", '--no-splash')
         if ($ours) {
-            # its web view was closed (crash, or ended in Task Manager): the window would stay
-            # white, so close that Stremio and start it fresh below
-            $ourIds = @($ours | ForEach-Object { [int]$_.ProcessId })
-            $views = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" -ErrorAction SilentlyContinue | Where-Object { $ourIds -contains [int]$_.ParentProcessId })
-            if ($views.Count -eq 0) {
-                Log 'Stremio is running without its web view - restarting it'
-                Get-Process -Name 'stremio-shell-ng', 'stremio-runtime' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-                Start-Sleep -Milliseconds 800
-                $ours = $null
-            }
-        }
-        if ($ours) {
-            # already running (closing the window keeps it in the background): bring the same
-            # window back, drawn while hidden and revealed in one step - no second Stremio
-            # (starting it again opens a brief second window, which flashes)
-            $broughtBack = $false
-            try {
-                Add-Type -TypeDefinition (Get-Content (Join-Path $LauncherDir 'brand-window.cs') -Raw) -Language CSharp
-                $ids = [int[]]($ours | ForEach-Object { [int]$_.ProcessId })
-                Show-Splash 'Opening DZMZ STREAMZ...'
-                if ([DzmzWindow]::Show($ids, 'DZMZ STREAMZ') -gt 0) {
-                    Start-Sleep -Milliseconds 300
-                    $broughtBack = [DzmzWindow]::IsShown($ids, 'DZMZ STREAMZ')
-                }
-            } catch {
-                Log "Bringing the window back failed: $_"
-            }
-            Close-Splash
-            if (-not $broughtBack) {
-                Log 'Falling back to starting Stremio again'
-                Start-Process -FilePath $stremio5 -ArgumentList $appArgs
-            } else {
-                Log 'Window brought back'
-            }
-            exit 0
+            # still running in the background from last time (closing the window does not quit it).
+            # Bringing that old window back shows an empty box for a moment, so close it and
+            # start fresh, the same clean start an update uses.
+            Log 'Stremio was still running in the background - starting it fresh'
+            Get-Process -Name 'stremio-shell-ng', 'stremio-runtime' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            $deadline = (Get-Date).AddSeconds(5)
+            while ((Get-Process -Name 'stremio-shell-ng', 'stremio-runtime' -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 150 }
+            Start-Sleep -Milliseconds 400
+            $ours = $null
         }
 
         # Compile the window helper first, then start Stremio hidden, rename it and
