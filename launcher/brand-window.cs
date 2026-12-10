@@ -203,6 +203,49 @@ public static class DzmzWindow
         return count;
     }
 
+    // Out of sight while it loads: the window sits off the screen (Windows lets one program move
+    // another's window, unlike hiding/cloaking it), then comes back to where it belongs.
+    static Dictionary<IntPtr, RECT> homes = new Dictionary<IntPtr, RECT>();
+    const int Away = -32000;
+
+    // returns how many windows are now off screen; -2 if the window is maximized (left alone)
+    public static int MoveAway(int[] processIds, string title)
+    {
+        int away = 0;
+        foreach (IntPtr hwnd in MainWindows(processIds, title))
+        {
+            if (IsZoomed(hwnd)) return -2;
+            RECT r;
+            if (!GetWindowRect(hwnd, out r)) continue;
+            if (r.Left <= Away + 100)
+            {
+                away++;
+                continue;
+            }
+            homes[hwnd] = r;   // where Stremio put it: it goes back exactly there
+            if (SetWindowPos(hwnd, IntPtr.Zero, Away, Away, 0, 0, 0x0001 | 0x0004 | 0x0010)) away++; // NOSIZE|NOZORDER|NOACTIVATE
+        }
+        return away;
+    }
+
+    public static int MoveBack(int[] processIds, string title)
+    {
+        int back = 0;
+        foreach (IntPtr hwnd in MainWindows(processIds, title))
+        {
+            RECT home;
+            if (homes.TryGetValue(hwnd, out home))
+            {
+                SetWindowPos(hwnd, IntPtr.Zero, home.Left, home.Top, 0, 0, 0x0001 | 0x0004); // NOSIZE|NOZORDER
+                homes.Remove(hwnd);
+                back++;
+            }
+            BringWindowToTop(hwnd);
+            SetForegroundWindow(hwnd);
+        }
+        return back;
+    }
+
     // what is on the window, for the log ("Static 1, Chrome_WidgetWin_0 1, ...")
     public static string ChildClasses(int[] processIds, string title)
     {

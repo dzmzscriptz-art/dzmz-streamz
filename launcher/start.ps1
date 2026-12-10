@@ -504,14 +504,16 @@ try {
 
                 # the window is made invisible the moment it exists: it opens and loads out of
                 # sight while the DZMZ box shows, and appears only once the page is ready
+                # (moved off the screen - Windows does not let us hide another program's window)
                 if (-not $boxClosed) {
                     try {
-                        if ([DzmzWindow]::Cloak($ids, 'DZMZ STREAMZ', $true) -gt 0 -and -not $cloaked) {
+                        $away = [DzmzWindow]::MoveAway($ids, 'DZMZ STREAMZ')
+                        if ($away -ne 0 -and -not $cloaked) {
                             $cloaked = $true
                             $windowAt = Get-Date
-                            Log "Window hidden while it loads (after $([int]((Get-Date) - $firstSeen).TotalMilliseconds) ms, on screen: $([DzmzWindow]::IsShown($ids, 'DZMZ STREAMZ')))"
+                            Log "Window moved out of sight while it loads: $away (after $([int]((Get-Date) - $firstSeen).TotalMilliseconds) ms, visible yet: $([DzmzWindow]::IsShown($ids, 'DZMZ STREAMZ')))"
                         }
-                    } catch { Log "Hiding the window failed: $_" }
+                    } catch { Log "Moving the window away failed: $_" }
                 }
                 if (-not $shown -and [DzmzWindow]::IsShown($ids, 'DZMZ STREAMZ')) {
                     $shown = $true
@@ -528,7 +530,7 @@ try {
                     $boxClosed = $true
                     if ($readyAge -ge 0) { Start-Sleep -Milliseconds 150 }
                     Set-Content -Path $ShownFile -Value (Get-Date -Format o) -ErrorAction SilentlyContinue
-                    try { [void][DzmzWindow]::Cloak($ids, 'DZMZ STREAMZ', $false) } catch { }
+                    try { Log "Window moved back: $([DzmzWindow]::MoveBack($ids, 'DZMZ STREAMZ'))" } catch { Log "Moving the window back failed: $_" }
                     Close-Splash
                     Log "Window shown ($([int]((Get-Date) - $firstSeen).TotalMilliseconds) ms after Stremio started; page ready: $($readyAge -ge 0))"
                 }
