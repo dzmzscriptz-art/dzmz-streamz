@@ -3,6 +3,8 @@ import classNames from 'classnames';
 import Icon from '@stremio/stremio-icons/react';
 import { MainNavBars, MetaItem } from 'stremio/components';
 import { removeFavorite, useFavorites } from 'stremio/common/favorites';
+import { setRating, useRatings } from 'stremio/common/ratings';
+import { StarRating } from 'stremio/components/Friends';
 import styles from './Favorites.less';
 
 const TYPE_FILTERS = [
@@ -14,6 +16,7 @@ const TYPE_FILTERS = [
 
 const SORTS = [
     { id: 'recent', label: 'Recently added' },
+    { id: 'rating', label: 'My rating' },
     { id: 'name', label: 'A–Z' },
     { id: 'newest', label: 'Newest release' },
     { id: 'oldest', label: 'Oldest release' },
@@ -26,6 +29,7 @@ const yearOf = (releaseInfo: string | null) => {
 
 const Favorites = () => {
     const favorites = useFavorites();
+    const ratings = useRatings();
     const [typeFilter, setTypeFilter] = useState('all');
     const [sort, setSort] = useState('recent');
 
@@ -47,6 +51,9 @@ const Favorites = () => {
             case 'name':
                 sorted.sort((a, b) => a.name.localeCompare(b.name));
                 break;
+            case 'rating':
+                sorted.sort((a, b) => (ratings[b.id] ?? 0) - (ratings[a.id] ?? 0) || a.name.localeCompare(b.name));
+                break;
             case 'newest':
                 sorted.sort((a, b) => (yearOf(b.releaseInfo) ?? -1) - (yearOf(a.releaseInfo) ?? -1));
                 break;
@@ -57,7 +64,7 @@ const Favorites = () => {
                 sorted.sort((a, b) => b.addedAt - a.addedAt);
         }
         return sorted;
-    }, [favorites, typeFilter, sort]);
+    }, [favorites, typeFilter, sort, ratings]);
 
     const onDismissClick = useCallback((event: React.MouseEvent<HTMLElement>) => {
         const id = (event.currentTarget.closest('[data-favorite-id]') as HTMLElement | null)?.dataset.favoriteId;
@@ -113,6 +120,11 @@ const Favorites = () => {
                                         posterShape={item.posterShape}
                                         href={item.href ?? undefined}
                                         onDismissClick={onDismissClick}
+                                    />
+                                    <StarRating
+                                        className={styles['rating']}
+                                        value={ratings[item.id] ?? null}
+                                        onChange={(value) => setRating(item.id, value)}
                                     />
                                 </div>
                             ))}

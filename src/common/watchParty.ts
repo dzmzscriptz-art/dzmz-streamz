@@ -61,6 +61,7 @@ const subscribe = (listener: () => void) => {
     };
 };
 export const getParty = () => state;
+export const subscribeParty = subscribe;
 export const useParty = () => useSyncExternalStore(subscribe, getParty, getParty);
 
 // the name others see; remembered on this PC
@@ -169,7 +170,7 @@ const send = (message: Wire) => {
 
 // PeerJS (MIT) ships with the app in assets/vendor and is loaded the first time a party starts
 let peerLibrary: Promise<any> | null = null;
-const loadPeer = (): Promise<any> => {
+export const loadPeer = (): Promise<any> => {
     const existing = (window as any).peerjs?.Peer;
     if (existing) return Promise.resolve(existing);
     if (!peerLibrary) {

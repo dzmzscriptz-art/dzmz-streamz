@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import classNames from 'classnames';
 import { MainNavBars } from 'stremio/components';
 import { PartyChat, ReactionRain } from 'stremio/components/WatchParty';
+import { FriendsPanel } from 'stremio/components/Friends';
 import useProfile from 'stremio/common/useProfile';
 import {
     createParty,
@@ -51,7 +52,7 @@ const Party = () => {
                     <h1 className={styles['title']}>Watch Party</h1>
                     <div className={styles['subtitle']}>
                         Watch together in sync: play, pause and skipping are shared, plus chat and reactions.
-                        Everyone streams from their own add-ons.
+                        Everyone streams from their own add-ons. Add friends below to invite them in one click.
                     </div>
                 </div>
 
@@ -161,6 +162,8 @@ const Party = () => {
                             <PartyChat className={styles['room-chat']} />
                         </div>
                 }
+
+                <FriendsPanel />
             </div>
         </MainNavBars>
     );
