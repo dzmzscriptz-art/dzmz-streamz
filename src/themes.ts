@@ -432,6 +432,7 @@ const presetEffects = (id: string): Effect[] => EXTRA_THEMES.find(({ manifest })
 
 const themes = {
     default: base.default,
+    current: () => currentId,
     CUSTOM_THEME_ID,
     list,
     set,

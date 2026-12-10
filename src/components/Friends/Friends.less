@@ -722,3 +722,50 @@ a.primary {
     color: #8dffb8;
     overflow-wrap: anywhere;
 }
+
+.look-modal {
+    width: min(30rem, 100%) !important;
+
+    .look-theme {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        flex-wrap: wrap;
+
+        .look-name {
+            font-size: 1.3rem;
+            font-weight: 900;
+        }
+
+        .swatches {
+            display: flex;
+            gap: 0.35rem;
+
+            .swatch {
+                width: 1.6rem;
+                height: 1.6rem;
+                border-radius: 50%;
+                box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.2);
+            }
+        }
+    }
+
+    .look-list {
+        display: flex;
+        flex-direction: column;
+        gap: 0.45rem;
+
+        div {
+            display: flex;
+            justify-content: space-between;
+            gap: 1rem;
+            padding: 0.45rem 0.6rem;
+            border-radius: 0.5rem;
+            background: rgba(255, 255, 255, 0.05);
+
+            span {
+                opacity: 0.7;
+            }
+        }
+    }
+}

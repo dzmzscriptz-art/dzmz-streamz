@@ -26,8 +26,16 @@ import {
     type SharedTitle,
     RECOMMEND_ACK_EVENT,
     isFriendOnline,
+    myLook,
     recommendToFriend,
+    requestLook,
+    type SharedLook,
 } from 'stremio/common/friends';
+import { CLICK_STYLES, CURSOR_STYLES, POSTER_STYLES, TRAIL_STYLES, setFx } from 'stremio/common/fx';
+import { WALL_STYLES, setExtras, type WallStyle } from 'stremio/common/extras';
+import themes from 'stremio/themes';
+import { useCore } from 'stremio/core';
+import useProfile from 'stremio/common/useProfile';
 import useToast from 'stremio/common/Toast/useToast';
 import { useExtras } from 'stremio/common/extras';
 import { useParty } from 'stremio/common/watchParty';
@@ -260,6 +268,142 @@ const FriendFavoritesModal = ({ friend, onClose }: { friend: Friend, onClose: ()
     );
 };
 
+// ---------- a friend's look (theme, effects, wallpaper) ----------
+
+const LOOK_BACKUP_KEY = 'dzmz-look-backup';
+const labelOf = (list: { value: string, label: string }[], value: string) => list.find((entry) => entry.value === value)?.label ?? value;
+
+const useApplyLook = () => {
+    const core = useCore();
+    const profile: any = useProfile();
+    return (look: SharedLook, keepBackup: boolean) => {
+        if (keepBackup) {
+            try {
+                localStorage.setItem(LOOK_BACKUP_KEY, JSON.stringify(myLook()));
+            } catch {
+                // ignore
+            }
+        }
+        if (look.themeId === themes.CUSTOM_THEME_ID && look.colors) {
+            themes.setCustomColors(look.colors as any);
+            themes.setCustomEffects((look.effects ?? []) as any);
+        }
+        if (look.fx) setFx(look.fx);
+        if (look.wall) {
+            const known = WALL_STYLES.some(({ value }) => value === look.wall.wallStyle);
+            setExtras({ liveWall: look.wall.liveWall === true, wallStyle: (known ? look.wall.wallStyle : 'wall') as WallStyle, wallFollowMouse: look.wall.wallFollowMouse !== false });
+        }
+        const exists = themes.list().some(({ manifest }: any) => manifest.id === look.themeId);
+        if (exists && profile?.settings) {
+            core.transport.dispatch({ action: 'Ctx', args: { action: 'UpdateSettings', args: { ...profile.settings, interfaceTheme: look.themeId } } });
+            themes.set(look.themeId);
+        }
+    };
+};
+
+const readBackup = (): SharedLook | null => {
+    try {
+        return JSON.parse(localStorage.getItem(LOOK_BACKUP_KEY) ?? 'null');
+    } catch {
+        return null;
+    }
+};
+
+const FriendLookModal = ({ friend, onClose }: { friend: Friend, onClose: () => void }) => {
+    const live = useFriendsLive();
+    const toast = useToast();
+    const applyLook = useApplyLook();
+    const entry = live.looks[friend.id];
+    const look = entry?.look ?? null;
+    const [backup, setBackup] = useState<SharedLook | null>(readBackup);
+    useEffect(() => {
+        requestLook(friend.id);
+    }, [friend.id]);
+    useEffect(() => {
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') onClose();
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [onClose]);
+    const swatches = look ? (look.colors ?? (themes.presetColors(look.themeId) as any)) : null;
+    return (
+        <div className={styles['modal-backdrop']} onClick={onClose}>
+            <div className={classNames(styles['modal'], styles['look-modal'])} onClick={(event) => event.stopPropagation()}>
+                <div className={styles['modal-header']}>
+                    <div className={styles['modal-title']}>{friend.name}'s look</div>
+                    <button type={'button'} className={styles['close']} onClick={onClose} aria-label={'Close'}>✕</button>
+                </div>
+                {
+                    !entry || (entry.status === 'loading' && !look) ?
+                        <div className={styles['modal-message']}>Loading…</div>
+                        : entry.status === 'hidden' ?
+                            <div className={styles['modal-message']}>{friend.name} keeps their look private.</div>
+                            : !look ?
+                                <div className={styles['modal-message']}>{friend.name} is offline. Their look shows when they have DZMZ STREAMZ open.</div>
+                                :
+                                <>
+                                    <div className={styles['look-theme']}>
+                                        <div className={styles['look-name']}>{look.themeName}</div>
+                                        {
+                                            swatches ?
+                                                <div className={styles['swatches']}>
+                                                    {Object.values(swatches).slice(0, 6).map((color: any, index: number) => (
+                                                        <span key={index} className={styles['swatch']} style={{ background: String(color) }} />
+                                                    ))}
+                                                </div>
+                                                :
+                                                null
+                                        }
+                                    </div>
+                                    <div className={styles['look-list']}>
+                                        <div><span>Poster hover</span><b>{labelOf(POSTER_STYLES, look.fx?.poster)}</b></div>
+                                        <div><span>Mouse trail</span><b>{labelOf(TRAIL_STYLES, look.fx?.trail)}</b></div>
+                                        <div><span>Click effect</span><b>{labelOf(CLICK_STYLES, look.fx?.click)}</b></div>
+                                        <div><span>Cursor</span><b>{labelOf(CURSOR_STYLES, look.fx?.cursor)}</b></div>
+                                        <div><span>Live wallpaper</span><b>{look.wall?.liveWall ? labelOf(WALL_STYLES, look.wall.wallStyle) : 'Off'}</b></div>
+                                    </div>
+                                    <div className={styles['viewer-actions']}>
+                                        <button
+                                            type={'button'}
+                                            className={styles['primary']}
+                                            onClick={() => {
+                                                applyLook(look, true);
+                                                setBackup(readBackup());
+                                                toast.show({ type: 'success', title: `You're using ${friend.name}'s look`, timeout: 3000 });
+                                            }}
+                                        >
+                                            Use this look
+                                        </button>
+                                        {
+                                            backup ?
+                                                <button
+                                                    type={'button'}
+                                                    className={styles['ghost']}
+                                                    onClick={() => {
+                                                        applyLook(backup, false);
+                                                        try {
+                                                            localStorage.removeItem(LOOK_BACKUP_KEY);
+                                                        } catch {
+                                                            // ignore
+                                                        }
+                                                        setBackup(null);
+                                                        toast.show({ type: 'success', title: 'Your old look is back', timeout: 3000 });
+                                                    }}
+                                                >
+                                                    Put my old look back
+                                                </button>
+                                                :
+                                                null
+                                        }
+                                    </div>
+                                </>
+                }
+            </div>
+        </div>
+    );
+};
+
 // ---------- the friends list (Watch Party tab) ----------
 
 export const FriendsPanel = () => {
@@ -290,6 +434,7 @@ export const FriendsPanel = () => {
     }, [fullCode]);
     const [copied, setCopied] = useState(false);
     const [viewing, setViewing] = useState<Friend | null>(null);
+    const [lookOf, setLookOf] = useState<Friend | null>(null);
     const [invited, setInvited] = useState<Record<string, number>>({});
     const [armedRemove, setArmedRemove] = useState<string | null>(null);
     const inParty = party.status === 'connected';
@@ -376,6 +521,9 @@ export const FriendsPanel = () => {
                     <span className={styles['privacy-line']}>
                         {settings.shareRatings === true ? '🔓' : '🔒'} Ratings: <b>{settings.shareRatings === true ? 'shared' : 'private'}</b>
                     </span>
+                    <span className={styles['privacy-line']}>
+                        {settings.shareLook === true ? '🔓' : '🔒'} Look: <b>{settings.shareLook === true ? 'shared' : 'private'}</b>
+                    </span>
                     <span className={styles['muted']}>Change in Settings → Friends & privacy</span>
                 </a>
             </div>
@@ -445,6 +593,7 @@ export const FriendsPanel = () => {
                                                 : null
                                         }
                                         <button type={'button'} className={styles['ghost']} onClick={() => setViewing(friend)}>Favorites</button>
+                                        <button type={'button'} className={styles['ghost']} onClick={() => setLookOf(friend)}>🎨 Look</button>
                                         <button
                                             type={'button'}
                                             className={styles['remove']}
@@ -486,6 +635,7 @@ export const FriendsPanel = () => {
             }
 
             {viewing ? <FriendFavoritesModal friend={viewing} onClose={() => setViewing(null)} /> : null}
+            {lookOf ? <FriendLookModal friend={lookOf} onClose={() => setLookOf(null)} /> : null}
         </div>
     );
 };

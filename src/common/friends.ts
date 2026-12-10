@@ -11,6 +11,8 @@ import { getFavorites } from './favorites';
 import { getRating } from './ratings';
 import { getCustomAvatar } from './customAvatar';
 import { getExtras } from './extras';
+import { getFx, type FxSettings } from './fx';
+import themes from '../themes';
 import { getUsername, subscribeUsername } from './username';
 import { getParty, joinParty, loadPeer, subscribeParty } from './watchParty';
 
@@ -28,6 +30,16 @@ export type SharedFavorite = { id: string, type: string, name: string, poster: s
 export type FriendFavorites = { status: 'loading' | 'ready' | 'hidden' | 'offline', items: SharedFavorite[], at: number };
 export type Presence = { online: boolean, party: string | null, watching: string | null };
 export type SharedTitle = { id: string, type: string, name: string, poster: string | null };
+// a friend's look: theme, effects and live wallpaper
+export type SharedLook = {
+    themeId: string,
+    themeName: string,
+    colors: Record<string, string> | null,
+    effects: string[] | null,
+    fx: FxSettings,
+    wall: { liveWall: boolean, wallStyle: string, wallFollowMouse: boolean },
+};
+export type FriendLook = { status: 'loading' | 'ready' | 'hidden' | 'offline', look: SharedLook | null };
 export type SharedShot = { mime: 'image/jpeg' | 'image/png' | 'image/gif', data: string, title: string };
 export type FriendNotice =
     | { kind: 'invite', id: string, from: string, fromName: string, code: string }
@@ -36,7 +48,7 @@ export type FriendNotice =
     | { kind: 'request', id: string, from: string, fromName: string }
     | { kind: 'accepted', id: string, from: string, fromName: string };
 
-type Settings = { shareFavorites: boolean, shareRatings: boolean };
+type Settings = { shareFavorites: boolean, shareRatings: boolean, shareLook: boolean };
 
 type Wire =
     | { t: 'hi', id: string, name: string, avatar: string | null, party: string | null, watching: string | null }
@@ -51,7 +63,10 @@ type Wire =
     | { t: 'favs-hidden' }
     | { t: 'recommend', item: SharedTitle }
     | { t: 'recommend-ack', ok: boolean }
-    | { t: 'shot', shot: SharedShot };
+    | { t: 'shot', shot: SharedShot }
+    | { t: 'look-req' }
+    | { t: 'look', look: SharedLook }
+    | { t: 'look-hidden' };
 
 const makeId = () => Array.from({ length: 8 }, () => CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)]).join('');
 
@@ -61,7 +76,7 @@ const idStore = createLocalStore<string>('dzmz-friend-id', '');
 const friendsStore = createLocalStore<Friend[]>('dzmz-friends', []);
 const incomingStore = createLocalStore<FriendRequest[]>('dzmz-friend-requests-in', []);
 const outgoingStore = createLocalStore<FriendRequest[]>('dzmz-friend-requests-out', []);
-const settingsStore = createLocalStore<Settings>('dzmz-friend-settings', { shareFavorites: false, shareRatings: false });
+const settingsStore = createLocalStore<Settings>('dzmz-friend-settings', { shareFavorites: false, shareRatings: false, shareLook: false });
 
 export const getMyId = () => {
     let id = idStore.get();
@@ -80,6 +95,7 @@ export const useOutgoingRequests = outgoingStore.use;
 export const useFriendSettings = settingsStore.use;
 export const setShareFavorites = (shareFavorites: boolean) => settingsStore.set((current) => ({ ...current, shareFavorites }));
 export const setShareRatings = (shareRatings: boolean) => settingsStore.set((current) => ({ ...current, shareRatings }));
+export const setShareLook = (shareLook: boolean) => settingsStore.set((current) => ({ ...current, shareLook }));
 
 const myName = () => getUsername();
 const isFriend = (id: string) => friendsStore.get().some((friend) => friend.id === id);
@@ -91,9 +107,10 @@ type Live = {
     error: string | null,
     presence: Record<string, Presence>,
     favorites: Record<string, FriendFavorites>,
+    looks: Record<string, FriendLook>,
     notices: FriendNotice[],
 };
-let live: Live = { status: 'off', error: null, presence: {}, favorites: {}, notices: [] };
+let live: Live = { status: 'off', error: null, presence: {}, favorites: {}, looks: {}, notices: [] };
 const liveListeners = new Set<() => void>();
 const setLive = (patch: Partial<Live>) => {
     live = { ...live, ...patch };
@@ -278,6 +295,22 @@ const handle = (id: string, message: Wire) => {
             pushNotice({ kind: 'shot', id: uid(), from: id, fromName: friend?.name ?? 'A friend', shot: { mime: message.shot.mime, data: message.shot.data, title: String(message.shot.title || '').slice(0, 120) } });
             break;
         }
+        case 'look-req':
+            if (!isFriend(id)) break;
+            if (settingsStore.get().shareLook !== true) {
+                sendTo(id, { t: 'look-hidden' });
+                break;
+            }
+            sendTo(id, { t: 'look', look: myLook() });
+            break;
+        case 'look':
+            if (isFriend(id) && message.look && typeof message.look.themeId === 'string') {
+                setLive({ looks: { ...live.looks, [id]: { status: 'ready', look: message.look } } });
+            }
+            break;
+        case 'look-hidden':
+            if (isFriend(id)) setLive({ looks: { ...live.looks, [id]: { status: 'hidden', look: null } } });
+            break;
         case 'favs-hidden':
             if (isFriend(id)) setLive({ favorites: { ...live.favorites, [id]: { status: 'hidden', items: [], at: Date.now() } } });
             break;
@@ -538,6 +571,33 @@ export const sendShotToFriend = (id: string, shot: SharedShot): 'sent' | 'offlin
 };
 
 export const isFriendOnline = (id: string) => Boolean(connections.get(id)?.open);
+
+// what this PC looks like right now
+export const myLook = (): SharedLook => {
+    const themeId = themes.current();
+    const entry = themes.list().find(({ manifest }: any) => manifest.id === themeId);
+    const extras = getExtras();
+    const custom = themeId === themes.CUSTOM_THEME_ID;
+    return {
+        themeId,
+        themeName: entry?.manifest?.name ?? themeId,
+        colors: custom ? { ...themes.getCustomColors() } : null,
+        effects: custom ? [...themes.getCustomEffects()] : null,
+        fx: { ...getFx() },
+        wall: { liveWall: extras.liveWall, wallStyle: extras.wallStyle, wallFollowMouse: extras.wallFollowMouse },
+    };
+};
+
+export const requestLook = (id: string) => {
+    const connection = connections.get(id);
+    if (!connection || !connection.open) {
+        setLive({ looks: { ...live.looks, [id]: { status: 'offline', look: live.looks[id]?.look ?? null } } });
+        connectTo(id);
+        return;
+    }
+    setLive({ looks: { ...live.looks, [id]: { status: 'loading', look: live.looks[id]?.look ?? null } } });
+    sendRaw(connection, { t: 'look-req' });
+};
 
 export const joinFriendParty = (code: string) => {
     joinParty(code);

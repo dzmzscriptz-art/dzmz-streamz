@@ -1,6 +1,6 @@
 import React from 'react';
 import { Toggle } from 'stremio/components';
-import { setShareFavorites, setShareRatings, useFriendSettings } from 'stremio/common/friends';
+import { setShareFavorites, setShareLook, setShareRatings, useFriendSettings } from 'stremio/common/friends';
 import { setExtras, useExtras } from 'stremio/common/extras';
 import { Group, Row } from '../components';
 
@@ -29,6 +29,13 @@ const FriendsPrivacy = () => {
                 description={'Shows your star ratings to friends. With favorites off, they only see the titles you rated.'}
             >
                 <Toggle aria-label={'Friends can see my ratings'} checked={shareRatings} onClick={() => setShareRatings(!shareRatings)} />
+            </Row>
+            <Row
+                rowId={'friendsShareLook'}
+                label={'Friends can see my look'}
+                description={'Shares your theme, custom colors, effects, cursor and live wallpaper, so friends can copy it with one click.'}
+            >
+                <Toggle aria-label={'Friends can see my look'} checked={settings.shareLook === true} onClick={() => setShareLook(!(settings.shareLook === true))} />
             </Row>
             <Row
                 rowId={'friendsRecommend'}
