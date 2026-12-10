@@ -84,6 +84,30 @@ function Show-Error($message) {
     }
 }
 
+# start the whole app again (used when it got stuck or its web view was closed);
+# at most 3 times in 10 minutes, so a real problem can't loop forever
+function Restart-App($why) {
+    $marker = Join-Path $LauncherDir '.auto-restarts'
+    $recent = @()
+    try { $recent = @(Get-Content $marker -ErrorAction Stop | Where-Object { $_ } | ForEach-Object { [datetime]$_ } | Where-Object { $_ -gt (Get-Date).AddMinutes(-10) }) } catch { }
+    Get-Process -Name 'stremio-shell-ng', 'stremio-runtime' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    if ($recent.Count -ge 3) {
+        Log "Not restarting again ($why) - already restarted 3 times in 10 minutes"
+        Show-Error "DZMZ STREAMZ keeps stopping ($why). Press Copy log and send it to Claude."
+        return
+    }
+    Log "Restarting the app: $why"
+    $recent += Get-Date
+    try { Set-Content -Path $marker -Value ($recent | ForEach-Object { $_.ToString('o') }) -Encoding ASCII } catch { }
+    Start-Sleep -Milliseconds 800
+    Start-Process -FilePath "$env:WINDIR\System32\wscript.exe" -ArgumentList "`"$(Join-Path $LauncherDir 'DZMZ STREAMZ.vbs')`""
+}
+
+# our Stremio's web view processes (it draws the page; if they are gone the window stays white)
+function Get-WebViewCount($ids) {
+    return @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" -ErrorAction SilentlyContinue | Where-Object { $ids -contains [int]$_.ParentProcessId }).Count
+}
+
 # the loading screen fades away (the app is already drawn underneath it)
 function Reveal-Splash {
     try { Set-Content -Path $SplashFile -Value 'REVEAL' -Encoding ASCII } catch { }
@@ -182,6 +206,41 @@ function Update-FromGithub {
     }
 }
 
+# installs packages and builds the app, hidden (output goes to build.log); true when it worked
+function Invoke-Build {
+    $env:NODE_OPTIONS = '--max-old-space-size=4096'
+    Add-Content -Path $BuildLog -Value "--- build $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') ---" -Encoding UTF8
+    $buildSteps = @(
+        @{ Text = 'Installing the update...'; Cmd = 'pnpm install' },
+        @{ Text = 'Building the update...'; Cmd = 'pnpm build' }
+    )
+    # how long each step took last time, so the status box can fill its bar at the right speed
+    $stepTimesFile = Join-Path $LauncherDir '.step-times'
+    foreach ($step in $buildSteps) {
+        Show-Splash $step.Text
+        $command = "cd /d `"$ProjectDir`" && call $($step.Cmd) >> `"$BuildLog`" 2>&1"
+        $watch = [System.Diagnostics.Stopwatch]::StartNew()
+        $build = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $command -WindowStyle Hidden -Wait -PassThru
+        if ($build.ExitCode -ne 0) {
+            Log "$($step.Cmd) failed with exit code $($build.ExitCode)"
+            return $false
+        }
+        try {
+            $times = @{}
+            if (Test-Path $stepTimesFile) {
+                Get-Content $stepTimesFile | ForEach-Object { $kv = $_ -split '=', 2; if ($kv.Count -eq 2) { $times[$kv[0]] = $kv[1] } }
+            }
+            $times[$step.Cmd] = [int]$watch.Elapsed.TotalSeconds
+            Set-Content -Path $stepTimesFile -Value ($times.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -Encoding ASCII
+        } catch { }
+    }
+    if (-not (Test-Path (Join-Path $ProjectDir 'build\index.html'))) {
+        Log 'Build finished without build\index.html'
+        return $false
+    }
+    return $true
+}
+
 function Get-NewestSourceTime {
     $paths = @('src', 'assets', 'webpack.config.js', 'package.json', 'pnpm-lock.yaml', 'manifest.json') | ForEach-Object { Join-Path $ProjectDir $_ }
     $newest = [datetime]::MinValue
@@ -235,38 +294,22 @@ try {
         Get-Process -Name 'stremio-shell-ng', 'stremio-runtime' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
         Log 'Building app'
         # runs hidden; its output goes to build.log, the status box shows what is happening
-        $env:NODE_OPTIONS = '--max-old-space-size=4096'
         Set-Content -Path $BuildLog -Value "--- update $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') ---" -Encoding UTF8
-        $buildSteps = @(
-            @{ Text = 'Installing the update...'; Cmd = 'pnpm install' },
-            @{ Text = 'Building the update...'; Cmd = 'pnpm build' }
-        )
-        # how long each step took last time, so the status box can fill its bar at the right speed
-        $stepTimesFile = Join-Path $LauncherDir '.step-times'
-        foreach ($step in $buildSteps) {
-            Show-Splash $step.Text
-            $command = "cd /d `"$ProjectDir`" && call $($step.Cmd) >> `"$BuildLog`" 2>&1"
-            $watch = [System.Diagnostics.Stopwatch]::StartNew()
-            $build = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $command -WindowStyle Hidden -Wait -PassThru
-            if ($build.ExitCode -eq 0) {
-                try {
-                    $times = @{}
-                    if (Test-Path $stepTimesFile) {
-                        Get-Content $stepTimesFile | ForEach-Object { $kv = $_ -split '=', 2; if ($kv.Count -eq 2) { $times[$kv[0]] = $kv[1] } }
-                    }
-                    $times[$step.Cmd] = [int]$watch.Elapsed.TotalSeconds
-                    Set-Content -Path $stepTimesFile -Value ($times.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -Encoding ASCII
-                } catch { }
+        $ok = Invoke-Build
+        if (-not $ok) {
+            # e.g. a power cut or a closed window halfway through left broken files:
+            # wipe the packages and the build, download a clean copy and try once more
+            Log 'Build failed - repairing (clean download and rebuild)'
+            Show-Splash 'Repairing DZMZ STREAMZ...'
+            foreach ($dir in @((Join-Path $ProjectDir 'node_modules'), (Join-Path $ProjectDir 'build'))) {
+                if (Test-Path $dir) { & cmd.exe /c "rmdir /s /q `"$dir`"" | Out-Null }
             }
-            if ($build.ExitCode -ne 0) {
-                Log "$($step.Cmd) failed with exit code $($build.ExitCode)"
-                Show-Error "The update failed ($($step.Cmd)). Press Copy log and send it to Claude."
-                exit 1
-            }
+            Remove-Item $GithubStamp, $BuildStamp -Force -ErrorAction SilentlyContinue
+            [void](Update-FromGithub)
+            $ok = Invoke-Build
         }
-        if (-not (Test-Path (Join-Path $ProjectDir 'build\index.html'))) {
-            Log 'Build finished without build\index.html'
-            Show-Error 'The update failed to build. Press Copy log and send it to Claude.'
+        if (-not $ok) {
+            Show-Error 'The update failed to build, even after a repair. Press Copy log and send it to Claude.'
             exit 1
         }
         Set-Content -Path $BuildStamp -Value (Get-Date -Format o)
@@ -367,6 +410,10 @@ try {
         $firstSeen = $null
         $nextShowAttempt = Get-Date
         $deadline = (Get-Date).AddSeconds(30)
+        $stuckRestarted = $false
+        $hadView = $false
+        $viewMissing = 0
+        $loops = 0
         while ($true) {
             $processes = @(Get-Process -Name 'stremio-shell-ng' -ErrorAction SilentlyContinue)
             if ($processes.Count -gt 0) {
@@ -383,7 +430,22 @@ try {
                 # trying until it is really on screen - Stremio sometimes ignores the
                 # first request while it is still starting up.
                 $readyAge = if (Test-Path $ReadyFile) { ((Get-Date) - (Get-Item $ReadyFile).LastWriteTime).TotalMilliseconds } else { -1 }
-                $pageReady = $readyAge -ge 600 -or (Get-Date) -gt $firstSeen.AddSeconds(15)
+                # the page never loaded (white/stuck): start Stremio again once
+                if (-not $shown -and -not $stuckRestarted -and $readyAge -lt 0 -and (Get-Date) -gt $firstSeen.AddSeconds(25)) {
+                    Log 'The page did not load in 25 s - starting Stremio again'
+                    $stuckRestarted = $true
+                    Get-Process -Name 'stremio-shell-ng', 'stremio-runtime' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                    Start-Sleep -Seconds 1
+                    Remove-Item $ReadyFile -Force -ErrorAction SilentlyContinue
+                    Start-Process -FilePath $stremio5 -ArgumentList ($appArgs + '--start-hidden')
+                    $firstSeen = $null
+                    $branded = $false
+                    $seen = $false
+                    $deadline = (Get-Date).AddSeconds(30)
+                    Start-Sleep -Milliseconds 500
+                    continue
+                }
+                $pageReady = $readyAge -ge 600 -or ($stuckRestarted -and (Get-Date) -gt $firstSeen.AddSeconds(15))
                 if (-not $shown -and $pageReady -and ($branded -or (Get-Date) -gt $firstSeen.AddSeconds(4)) -and (Get-Date) -ge $nextShowAttempt) {
                     if ($showAttempts -eq 0) {
                         Show-Splash 'Opening DZMZ STREAMZ...'
@@ -425,6 +487,19 @@ try {
                             Reveal-Splash
                             Log 'Window did not report as visible after 25 attempts'
                         }
+                    }
+                }
+                # watchdog while the app is open: if its web view is closed (Task Manager,
+                # a crash), the window would stay white - start the app again by itself
+                $loops++
+                if ($shown -and $loops % 2 -eq 0) {
+                    if ((Get-WebViewCount $ids) -gt 0) { $hadView = $true; $viewMissing = 0 }
+                    # only while the window is still open: closing the app also ends the web view
+                    elseif ($hadView -and [DzmzWindow]::IsShown($ids, 'DZMZ STREAMZ')) { $viewMissing++ }
+                    else { $viewMissing = 0 }
+                    if ($viewMissing -ge 2) {
+                        Restart-App 'its web view was closed'
+                        exit 0
                     }
                 }
             } elseif ($seen -or (Get-Date) -gt $deadline) {
