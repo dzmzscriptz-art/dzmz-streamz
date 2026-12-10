@@ -5,7 +5,7 @@ color 0D
 cd /d "%~dp0"
 
 rem GitHub repository the app is installed and updated from (owner/repo). Leave empty to use local zips.
-set "REPO="
+set "REPO=dzmzscriptz-art/dzmz-streamz"
 
 echo.
 echo   ==============================================
@@ -49,6 +49,28 @@ if errorlevel 1 (
     )
 )
 echo [ok] pnpm
+
+rem ---------- 2b. Stremio 5 (plays the videos; DZMZ STREAMZ opens inside it) ----------
+set "SHELL5=%LOCALAPPDATA%\Programs\Stremio\stremio-shell-ng.exe"
+if exist "%SHELL5%" (
+    echo [ok] Stremio 5
+) else (
+    echo Installing Stremio 5...
+    where winget >nul 2>&1
+    if errorlevel 1 goto :nostremio
+    winget install -e --id Stremio.Stremio.Beta --accept-package-agreements --accept-source-agreements
+    if not exist "%SHELL5%" goto :nostremio
+    echo [ok] Stremio 5 installed
+)
+goto :stremiodone
+:nostremio
+echo.
+echo Could not install Stremio 5 automatically. The download page will open -
+echo install Stremio 5 for Windows, then run this file again.
+start "" https://www.stremio.com/downloads
+pause
+exit /b 1
+:stremiodone
 
 rem ---------- 3. Project files ----------
 set "PROJECT=%~dp0stremio-web-development"
