@@ -346,6 +346,15 @@ try {
         $needsBuild = $true
     }
 
+    # the uninstaller sits next to "Install DZMZ STREAMZ.bat" too, where it is easy to find
+    try {
+        $uninstaller = Join-Path $LauncherDir 'Uninstall DZMZ STREAMZ.bat'
+        $uninstallerCopy = Join-Path $RootDir 'Uninstall DZMZ STREAMZ.bat'
+        if ((Test-Path $uninstaller) -and (-not (Test-Path $uninstallerCopy) -or (Get-FileHash $uninstaller).Hash -ne (Get-FileHash $uninstallerCopy).Hash)) {
+            Copy-Item -LiteralPath $uninstaller -Destination $uninstallerCopy -Force
+        }
+    } catch { }
+
     # ---------- 2. install + build ----------
     $needsInstall = -not (Test-Path (Join-Path $ProjectDir 'node_modules'))
     if (-not (Test-Path $BuildStamp) -or -not (Test-Path (Join-Path $ProjectDir 'build\index.html'))) {

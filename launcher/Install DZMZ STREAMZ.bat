@@ -135,6 +135,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%PROJECT%\launcher\setup-ce
 
 rem ---------- 7. Shortcuts ----------
 powershell -NoProfile -ExecutionPolicy Bypass -File "%PROJECT%\launcher\create-shortcut.ps1"
+if exist "%PROJECT%\launcher\Uninstall DZMZ STREAMZ.bat" copy /y "%PROJECT%\launcher\Uninstall DZMZ STREAMZ.bat" "%~dp0" >nul
 
 echo.
 echo   ==============================================

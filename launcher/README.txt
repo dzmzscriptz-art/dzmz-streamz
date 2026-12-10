@@ -105,3 +105,16 @@ IF SOMETHING GOES WRONG
     and rebuilds everything.
   - The app keeps a log at:
       stremio-web-development\launcher\launcher.log
+
+
+UNINSTALLING
+------------
+Run "Uninstall DZMZ STREAMZ.bat" (next to "Install DZMZ STREAMZ.bat", or in
+stremio-web-development\launcher). It closes the app and removes its files,
+shortcuts, certificate and temporary files. It then asks, one at a time,
+whether to also delete:
+  - your saved screenshots, GIFs and posters (Pictures\DZMZ STREAMZ)
+  - Stremio itself and all of its data on this PC
+  - Node.js and pnpm (only installed for DZMZ STREAMZ)
+Your Stremio account, library and add-ons are saved online and are not
+deleted.
