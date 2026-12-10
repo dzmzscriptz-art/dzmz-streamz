@@ -278,16 +278,26 @@ function Enter-Cover($rectText) {
     if ($p.Count -ne 4) { return }
     $script:covering = $true
     Set-UpdateMode $false
-    $script:target = 100
+    $anim.Stop()
+    # the small box disappears, then a plain dark screen (the colour the app starts with)
+    # fades in where the window will open - it looks like the window opening, not a box
+    $form.Opacity = 0
+    $title.Visible = $false
+    $status.Visible = $false
+    $bar.Visible = $false
     $form.BackColor = [System.Drawing.Color]::FromArgb(255, 10, 10, 20)
     $form.SetBounds($p[0], $p[1], $p[2], $p[3])
-    $cx = [int]($p[2] / 2); $cy = [int]($p[3] / 2)
-    $title.SetBounds($cx - 220, $cy - 60, 440, 42)
-    $status.SetBounds($cx - 210, $cy - 12, 420, 28)
-    $bar.SetBounds($cx - 180, $cy + 28, 360, 10)
-    $form.Invalidate()
     $form.Update()
+    $fadeIn.Start()
 }
+
+$fadeIn = New-Object System.Windows.Forms.Timer
+$fadeIn.Interval = 15
+$fadeIn.Add_Tick({
+    $next = $form.Opacity + 0.08
+    if ($next -ge 0.99) { $next = 0.99; $fadeIn.Stop() }
+    $form.Opacity = $next
+})
 
 $fade = New-Object System.Windows.Forms.Timer
 $fade.Interval = 15
@@ -299,6 +309,7 @@ $fade.Add_Tick({
 function Start-Reveal {
     $timer.Stop()
     $anim.Stop()
+    $fadeIn.Stop()
     $fade.Start()
 }
 

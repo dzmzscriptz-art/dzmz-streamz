@@ -457,7 +457,8 @@ try {
                             if ($rect -and (Test-Splash)) {
                                 Set-Content -Path $SplashFile -Value "COVER`n$rect" -Encoding ASCII
                                 $covered = $true
-                                Start-Sleep -Milliseconds 450
+                                # the dark screen fades in (about 0.2 s) before the window opens under it
+                                Start-Sleep -Milliseconds 350
                             }
                         } catch { Log "Cover failed: $_" }
                         Log "Loading screen covers the window: $covered"
@@ -474,7 +475,7 @@ try {
                         $shown = $true
                         # let it draw under the loading screen, then start the intro and fade the
                         # loading screen away - the intro is already playing when it is seen
-                        if ($covered) { Start-Sleep -Milliseconds 900 }
+                        if ($covered) { Start-Sleep -Milliseconds 700 }
                         Set-Content -Path $ShownFile -Value (Get-Date -Format o) -ErrorAction SilentlyContinue
                         Start-Sleep -Milliseconds 120
                         Reveal-Splash
