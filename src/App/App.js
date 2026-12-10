@@ -7,6 +7,9 @@ const { useNavigate, useLocation, createPath } = require('react-router');
 const { IntroSplash, AchievementToast } = require('stremio/components/DzmzExtras');
 const { FriendsService, FriendNotices } = require('stremio/components/Friends');
 const { default: themes } = require('stremio/themes');
+
+const DZMZ_DEFAULT_THEME = 'ice-neon';
+const { getUsername: getUsernameValue, setUsername } = require('stremio/common/username');
 const { useCore } = require('stremio/core');
 const { Routes, useGoBack } = require('stremio-router');
 const { Chromecast, ServicesProvider, GamepadProvider } = require('stremio/services');
@@ -107,14 +110,54 @@ const App = () => {
         };
     }, [services]);
 
+    // an earlier version filled in the username from the email address: drop that so nobody sees it
+    React.useEffect(() => {
+        const email = profile.auth?.user?.email;
+        if (typeof email !== 'string' || !email.includes('@')) return;
+        const prefix = email.split('@')[0].slice(0, 24).toLowerCase();
+        let current = '';
+        try {
+            current = String(JSON.parse(localStorage.getItem('dzmz-party-name') ?? '""') || '').trim().toLowerCase();
+        } catch {
+            current = '';
+        }
+        if (current !== '' && current === prefix) {
+            setUsername('');
+            // pick a fresh placeholder name
+            getUsernameValue();
+        }
+    }, [profile.auth?.user?.email]);
+
     React.useEffect(() => {
         if (typeof profile.settings?.interfaceLanguage === 'string') {
             i18n.changeLanguage(profile.settings.interfaceLanguage);
         }
 
         if (typeof profile.settings?.interfaceTheme === 'string') {
+            let themeId = profile.settings.interfaceTheme;
+            // DZMZ STREAMZ starts on Frost Byte: once per account (and once logged out),
+            // switch the plain default theme to it. Picking any theme afterwards sticks.
+            const user = profile.auth?.user?._id ?? 'guest';
+            const appliedKey = `dzmz-default-theme-applied:${user}`;
+            let applied = true;
+            try {
+                applied = localStorage.getItem(appliedKey) !== null;
+                if (!applied) localStorage.setItem(appliedKey, '1');
+            } catch {
+                // storage unavailable: leave the theme alone
+            }
+            if (!applied && themeId === themes.default) {
+                themeId = DZMZ_DEFAULT_THEME;
+                core.transport.dispatch({
+                    action: 'Ctx',
+                    args: {
+                        action: 'UpdateSettings',
+                        args: { ...profile.settings, interfaceTheme: themeId },
+                    },
+                });
+            }
             // also sets data-color-scheme (see src/themes.ts)
-            themes.set(profile.settings.interfaceTheme);
+            themes.set(themeId);
         }
 
         if (typeof profile.settings?.gamepadSupport === 'boolean') {

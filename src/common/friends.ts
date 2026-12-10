@@ -10,6 +10,7 @@ import { createLocalStore } from './localStore';
 import { getFavorites } from './favorites';
 import { getRating } from './ratings';
 import { getCustomAvatar } from './customAvatar';
+import { getUsername, subscribeUsername } from './username';
 import { getParty, joinParty, loadPeer, subscribeParty } from './watchParty';
 
 const PEER_PREFIX = 'dzmz-streamz-user-';
@@ -49,8 +50,7 @@ const idStore = createLocalStore<string>('dzmz-friend-id', '');
 const friendsStore = createLocalStore<Friend[]>('dzmz-friends', []);
 const incomingStore = createLocalStore<FriendRequest[]>('dzmz-friend-requests-in', []);
 const outgoingStore = createLocalStore<FriendRequest[]>('dzmz-friend-requests-out', []);
-const settingsStore = createLocalStore<Settings>('dzmz-friend-settings', { shareFavorites: true });
-const nameStore = createLocalStore<string>('dzmz-party-name', '');
+const settingsStore = createLocalStore<Settings>('dzmz-friend-settings', { shareFavorites: false });
 
 export const getMyId = () => {
     let id = idStore.get();
@@ -69,7 +69,7 @@ export const useOutgoingRequests = outgoingStore.use;
 export const useFriendSettings = settingsStore.use;
 export const setShareFavorites = (shareFavorites: boolean) => settingsStore.set((current) => ({ ...current, shareFavorites }));
 
-const myName = () => nameStore.get().trim() || 'Friend';
+const myName = () => getUsername();
 const isFriend = (id: string) => friendsStore.get().some((friend) => friend.id === id);
 
 // ---------- live state (this session only) ----------
@@ -364,17 +364,19 @@ export const startFriends = async () => {
             reachEveryone();
         }, RETRY_MS);
     }
-    // tell friends when a party starts or ends
+    // tell friends when a party starts or ends, or the username changes
     let lastStatus = '';
-    subscribeParty(() => {
+    const announce = () => {
         const status = myStatus();
-        const key = `${status.party}|${status.watching}`;
+        const key = `${status.party}|${status.watching}|${myName()}`;
         if (key === lastStatus) return;
         lastStatus = key;
         connections.forEach((connection, id) => {
             if (isFriend(id)) sendRaw(connection, { t: 'status', name: myName(), ...status });
         });
-    });
+    };
+    subscribeParty(announce);
+    subscribeUsername(announce);
 };
 
 // ---------- actions ----------

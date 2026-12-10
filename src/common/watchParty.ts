@@ -5,7 +5,7 @@
 // stream links or debrid keys ever leave their PC.
 
 import { useSyncExternalStore } from 'react';
-import { createLocalStore } from './localStore';
+import { getUsername, setUsername, useUsername } from './username';
 
 const ID_PREFIX = 'dzmz-streamz-party-';
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -64,10 +64,9 @@ export const getParty = () => state;
 export const subscribeParty = subscribe;
 export const useParty = () => useSyncExternalStore(subscribe, getParty, getParty);
 
-// the name others see; remembered on this PC
-const nameStore = createLocalStore<string>('dzmz-party-name', '');
-export const usePartyName = nameStore.use;
-export const setPartyName = (name: string) => nameStore.set(name.slice(0, 24));
+// the name others see: your DZMZ username (Settings -> Profile)
+export const usePartyName = useUsername;
+export const setPartyName = setUsername;
 
 // player and screen effects listen here
 const playbackListeners = new Set<(playback: Playback, heartbeat: boolean) => void>();
@@ -107,7 +106,7 @@ let hostConnection: any = null;
 const guests = new Map<string, { connection: any, name: string }>();
 
 const uid = () => Math.random().toString(36).slice(2, 10);
-const myName = () => nameStore.get().trim() || 'Guest';
+const myName = () => getUsername();
 const makeCode = () => Array.from({ length: 5 }, () => CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)]).join('');
 export const normalizeCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
 

@@ -1,9 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import classNames from 'classnames';
 import { MainNavBars } from 'stremio/components';
 import { PartyChat, ReactionRain } from 'stremio/components/WatchParty';
 import { FriendsPanel } from 'stremio/components/Friends';
-import useProfile from 'stremio/common/useProfile';
 import {
     createParty,
     joinParty,
@@ -21,16 +20,9 @@ const stopKeys = (event: React.KeyboardEvent) => event.stopPropagation();
 const Party = () => {
     const party = useParty();
     const savedName = usePartyName();
-    const profile: any = useProfile();
     const [code, setCode] = useState('');
     const [copied, setCopied] = useState(false);
 
-    // first time: suggest a name from the Stremio account
-    useEffect(() => {
-        if (savedName) return;
-        const email: unknown = profile?.auth?.user?.email;
-        if (typeof email === 'string' && email.includes('@')) setPartyName(email.split('@')[0]);
-    }, [savedName, profile?.auth?.user?.email]);
 
     const busy = party.status === 'connecting';
     const connected = party.status === 'connected';
@@ -60,7 +52,7 @@ const Party = () => {
                     !connected ?
                         <div className={styles['setup']}>
                             <label className={styles['field']}>
-                                <span className={styles['label']}>Your name in the party</span>
+                                <span className={styles['label']}>Your username (also in Settings)</span>
                                 <input
                                     className={styles['input']}
                                     value={savedName}
