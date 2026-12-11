@@ -499,12 +499,19 @@ const dedupe = (items: SourceItem[]) => {
     return Array.from(byId.values()); // not [...]: the app builds to old JavaScript, where that comes out empty
 };
 
-// still no poster: ask TMDB by IMDb id (when a TMDB key is added), remembered on this device
+// still no poster: ask TMDB by IMDb id (when a TMDB key is added), remembered on this device;
+// anything left gets Stremio's own poster for that IMDb id (what the rest of the app shows)
 const POSTER_CACHE_KEY = 'dzmz-tmdb-posters';
+const stremioPoster = (items: SourceItem[]) => {
+    items.forEach((item) => {
+        if (!item.poster && /^tt\d+$/.test(item.id)) item.poster = `https://images.metahub.space/poster/medium/${item.id}/img`;
+    });
+    return items;
+};
 const fillPostersFromTmdb = async (items: SourceItem[]) => {
     const tmdb = getSources().find((source) => source.kind === 'tmdb');
     const missing = items.filter((item) => !item.poster && /^tt\d+$/.test(item.id)).slice(0, 60);
-    if (!tmdb || missing.length === 0) return items;
+    if (!tmdb || missing.length === 0) return stremioPoster(items);
     let cache: Record<string, string> = {};
     try {
         cache = JSON.parse(localStorage.getItem(POSTER_CACHE_KEY) ?? '{}') || {};
@@ -526,7 +533,7 @@ const fillPostersFromTmdb = async (items: SourceItem[]) => {
     } catch {
         // only a speed-up
     }
-    return items;
+    return stremioPoster(items);
 };
 
 // pasted text / a file: read straight from what was saved

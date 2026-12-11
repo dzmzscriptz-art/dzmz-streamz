@@ -144,7 +144,16 @@ const Sources = () => {
                             {shown.map((entry) => (
                                 <div key={entry.id} className={classNames(styles['card'], { [styles['wide']]: entry.type === 'other' })} title={entry.name ?? ''} onClick={() => open(entry)}>
                                     <div className={styles['thumb']}>
-                                        {entry.poster ? <img src={entry.poster} alt={''} loading={'lazy'} referrerPolicy={'no-referrer'} /> : <div className={styles['no-image']}>{entry.name}</div>}
+                                        {
+                                            entry.poster ?
+                                                <img src={entry.poster} alt={''} loading={'lazy'} referrerPolicy={'no-referrer'} />
+                                                :
+                                            entry.link && DIRECT_VIDEO.test(entry.link) && !/\.(m3u8|mpd)(\?|#|$)/i.test(entry.link) ?
+                                                // no picture: a frame from the video itself
+                                                <video className={styles['frame']} src={`${entry.link}#t=2`} preload={'metadata'} muted playsInline />
+                                                :
+                                                <div className={styles['no-image']}>{entry.name}</div>
+                                        }
                                         <span className={styles['badge']}>{entry.type === 'movie' ? 'MOVIE' : entry.type === 'series' ? 'SHOW' : DIRECT_VIDEO.test(entry.link ?? '') ? '▶ VIDEO' : 'LINK'}</span>
                                     </div>
                                     <div className={styles['name']}>{entry.name ?? entry.id}</div>
