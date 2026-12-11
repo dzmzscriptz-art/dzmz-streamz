@@ -325,9 +325,52 @@ const loadLink = async (value: string, type: string): Promise<SourceItem[]> => {
 
 // ---------------------------------------------------------------- loading a list
 
+// one entry per title; a copy that has the poster/year/rating/genres the first one lacks fills them in
 const dedupe = (items: SourceItem[]) => {
-    const seen = new Set<string>();
-    return items.filter((item) => !seen.has(item.id) && Boolean(seen.add(item.id)));
+    const byId = new Map<string, SourceItem>();
+    items.forEach((item) => {
+        const first = byId.get(item.id);
+        if (!first) {
+            byId.set(item.id, { ...item });
+            return;
+        }
+        if (!first.poster && item.poster) first.poster = item.poster;
+        if (!first.name && item.name) first.name = item.name;
+        if (!first.year && item.year) first.year = item.year;
+        if (!first.rating && item.rating) first.rating = item.rating;
+        if (first.genres.length === 0 && item.genres.length > 0) first.genres = item.genres;
+    });
+    return [...byId.values()];
+};
+
+// still no poster: ask TMDB by IMDb id (when a TMDB key is added), remembered on this device
+const POSTER_CACHE_KEY = 'dzmz-tmdb-posters';
+const fillPostersFromTmdb = async (items: SourceItem[]) => {
+    const tmdb = getSources().find((source) => source.kind === 'tmdb');
+    const missing = items.filter((item) => !item.poster).slice(0, 60);
+    if (!tmdb || missing.length === 0) return items;
+    let cache: Record<string, string> = {};
+    try {
+        cache = JSON.parse(localStorage.getItem(POSTER_CACHE_KEY) ?? '{}') || {};
+    } catch {
+        cache = {};
+    }
+    await runLimited(missing.map((item) => async () => {
+        if (cache[item.id] === undefined) {
+            const found = await tmdbFetch(tmdb.value, `/find/${item.id}?external_source=imdb_id`).catch(() => null);
+            const hit = found && [...(found.movie_results ?? []), ...(found.tv_results ?? [])].find((entry: any) => entry && entry.poster_path);
+            cache[item.id] = hit ? `${IMAGE_BASE_TMDB}${hit.poster_path}` : '';
+        }
+        if (cache[item.id]) item.poster = cache[item.id];
+    }), 8);
+    try {
+        const keys = Object.keys(cache);
+        if (keys.length > 5000) keys.slice(0, keys.length - 5000).forEach((key) => delete cache[key]);
+        localStorage.setItem(POSTER_CACHE_KEY, JSON.stringify(cache));
+    } catch {
+        // only a speed-up
+    }
+    return items;
 };
 
 const loadOne = (source: Source, list: string, type: string): Promise<SourceItem[]> => {
@@ -354,14 +397,14 @@ export const loadSourceList = async (id: string, type: string): Promise<{ items:
                 if (index < list.length) mixed.push(list[index]);
             });
         }
-        const items = dedupe(mixed);
+        const items = await fillPostersFromTmdb(dedupe(mixed));
         if (items.length === 0) throw new Error('none of your title sources answered');
         return { items, source: 'your title sources' };
     }
     const cut = id.lastIndexOf(':');
     const source = sources.find((entry) => entry.id === id.slice(0, cut));
     if (!source) throw new Error('this source was removed - pick another list');
-    const items = dedupe(await loadOne(source, id.slice(cut + 1), type));
+    const items = await fillPostersFromTmdb(dedupe(await loadOne(source, id.slice(cut + 1), type)));
     if (items.length === 0) throw new Error(`${source.name} had no movies or shows for this page`);
     return { items, source: source.name };
 };
