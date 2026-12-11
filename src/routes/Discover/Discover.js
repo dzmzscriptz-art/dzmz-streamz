@@ -48,10 +48,7 @@ const LIST_OPTIONS = [
 const styles = require('./styles');
 
 const { default: toPath } = require('stremio-router/toPath');
-const { useSources, sourceListOptions } = require('stremio/common/titleSources');
 const { usePlatform } = require('stremio/common/Platform');
-const MY_SOURCES_LIST = 'src:everything';
-const MY_SOURCES_OPTION = '__dzmz-my-sources';
 const DIRECT_VIDEO = /\.(mp4|webm|m4v|mov|mkv|m3u8|mpd)(\?|#|$)/i;
 
 const SCROLL_TO_BOTTOM_THRESHOLD = 400;
@@ -295,35 +292,9 @@ const Discover = () => {
         }, { replace: true });
     }, [setQueryParams]);
     // your title sources (Settings > Title sources) add their lists here
-    const titleSources = useSources();
-    // "My sources" in the type menu (next to Movie, Series, ...): everything from all your sources
-    const mySourcesOn = dzList === MY_SOURCES_LIST;
-    const selectInputs = React.useMemo(() => {
-        if (titleSources.length === 0 && !mySourcesOn) return coreSelectInputs;
-        return coreSelectInputs.map((input, index) => {
-            if (index !== 0) return input;
-            return {
-                ...input,
-                options: [...input.options, { value: MY_SOURCES_OPTION, label: 'My sources' }],
-                value: mySourcesOn ? MY_SOURCES_OPTION : input.value,
-                title: mySourcesOn ? 'My sources' : input.title,
-                onSelect: (value) => {
-                    if (value === MY_SOURCES_OPTION) {
-                        // start clean: no genre / year filter left over from another page
-                        return setQueryParams((params) => {
-                            const next = new URLSearchParams(params);
-                            [YEAR_FROM_PARAM, YEAR_TO_PARAM, YEAR_GENRE_PARAM, 'genre'].forEach((name) => next.delete(name));
-                            next.set(LIST_PARAM, MY_SOURCES_LIST);
-                            return next;
-                        }, { replace: true });
-                    }
-                    if (mySourcesOn) setDzList('');
-                    input.onSelect(value);
-                },
-            };
-        });
-    }, [coreSelectInputs, titleSources.length, mySourcesOn, setDzList, setQueryParams]);
-    const listOptions = React.useMemo(() => [...LIST_OPTIONS, ...sourceListOptions(titleSources, type)], [titleSources, type]);
+    // your title sources have their own tab now (Sources, under Vault)
+    const selectInputs = coreSelectInputs;
+    const listOptions = LIST_OPTIONS;
     const listInput = React.useMemo(() => {
         const current = listOptions.find(({ value }) => value === dzList) ?? listOptions[0];
         const listActive = dzList !== '' && !IMDB_GENRE_LIST.test(dzList);

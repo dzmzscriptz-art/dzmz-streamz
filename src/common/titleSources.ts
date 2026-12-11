@@ -496,7 +496,7 @@ const dedupe = (items: SourceItem[]) => {
         if (!first.rating && item.rating) first.rating = item.rating;
         if (first.genres.length === 0 && item.genres.length > 0) first.genres = item.genres;
     });
-    return [...byId.values()];
+    return Array.from(byId.values()); // not [...]: the app builds to old JavaScript, where that comes out empty
 };
 
 // still no poster: ask TMDB by IMDb id (when a TMDB key is added), remembered on this device
@@ -641,7 +641,7 @@ export const addSource = async (pasted: string, chosenName: string): Promise<{ o
             if (items.length === 0 && others.length === 0) return { ok: false, message: 'Read it, but found no movies, shows or videos in it.' };
             const name = chosenName.trim() || 'My data';
             const found = [items.length > 0 ? `${items.length} movies/shows` : null, others.length > 0 ? `${others.length} videos/other items` : null].filter(Boolean).join(' and ');
-            return add({ id, kind: 'data', value, name }, `Added "${name}" - ${found} found. See them in Discover > My sources.`);
+            return add({ id, kind: 'data', value, name }, `Added "${name}" - ${found} found. See them in the Sources tab.`);
         } catch (error) {
             return { ok: false, message: `Could not read it: ${error instanceof Error ? error.message : String(error)}` };
         }
@@ -659,14 +659,14 @@ export const addSource = async (pasted: string, chosenName: string): Promise<{ o
             if (items.length === 0 && others.length === 0) return { ok: false, message: 'The link worked, but no movies, shows or videos were found in it.' };
             const name = chosenName.trim() || url.hostname.replace(/^(www|api)\./, '');
             const found = [items.length > 0 ? `${items.length} movies/shows` : null, others.length > 0 ? `${others.length} videos/other items` : null].filter(Boolean).join(' and ');
-            return add({ id, kind: 'link', value, name }, `Added "${name}" - ${found} found. See them in Discover > My sources.`);
+            return add({ id, kind: 'link', value, name }, `Added "${name}" - ${found} found. See them in the Sources tab.`);
         } catch (error) {
             return { ok: false, message: `Could not read the link: ${error instanceof Error ? error.message : String(error)}` };
         }
     }
     if (/\s/.test(value)) return { ok: false, message: 'Keys have no spaces - check what you pasted.' };
-    if (await testTmdb(value)) return add({ id, kind: 'tmdb', value, name: chosenName.trim() || 'TMDB' }, 'Recognised as a TMDB key and added. Its lists are in Discover > List.');
-    if (await testTrakt(value)) return add({ id, kind: 'trakt', value, name: chosenName.trim() || 'Trakt' }, 'Recognised as a Trakt key and added. Its lists are in Discover > List.');
+    if (await testTmdb(value)) return add({ id, kind: 'tmdb', value, name: chosenName.trim() || 'TMDB' }, 'Recognised as a TMDB key and added. See them in the Sources tab.');
+    if (await testTrakt(value)) return add({ id, kind: 'trakt', value, name: chosenName.trim() || 'Trakt' }, 'Recognised as a Trakt key and added. See them in the Sources tab.');
     return { ok: false, message: 'This key was not recognised (TMDB and Trakt keys work on their own). For other sites, paste the full API link that returns movies or shows.' };
 };
 

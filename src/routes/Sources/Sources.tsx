@@ -49,10 +49,18 @@ const Sources = () => {
                     }
                     byId.set(item.id, { ...item, from: [source.id] });
                 }));
-                setEntries([...byId.values()]);
+                setEntries(Array.from(byId.values()));
                 setProblems(results
                     .filter(({ error, items }) => error !== null || items.length === 0)
-                    .map(({ source, error }) => `${source.name}: ${error ?? 'nothing found in it'}`));
+                    .map(({ source, error }) => {
+                        if (error !== null) return `${source.name}: ${error}`;
+                        // what the app sees, so the reason can be found
+                        if (source.kind === 'data') {
+                            const preview = source.value.slice(0, 80).replace(/\s+/g, ' ');
+                            return `${source.name}: nothing found in it (the saved data is ${source.value.length} characters and starts with: ${preview})`;
+                        }
+                        return `${source.name}: nothing found in it`;
+                    }));
             });
         return () => {
             alive = false;

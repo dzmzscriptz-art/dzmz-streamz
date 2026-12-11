@@ -59,7 +59,7 @@ const TitleSources = () => {
         <Group
             rowId={'titleSources'}
             title={'Title sources'}
-            description={'Paste an API key or an API link to pull more movies and shows (titles, posters, ratings) into Discover > List. Remove it any time. The same title from different places only shows once. Everything stays on this PC.'}
+            description={'Paste an API key or an API link to pull more movies and shows (titles, posters, ratings) into the Sources tab. Remove it any time. The same title from different places only shows once. Everything stays on this PC.'}
         >
             <Row
                 rowId={'titleSourceAdd'}
