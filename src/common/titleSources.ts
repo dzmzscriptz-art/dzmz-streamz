@@ -11,6 +11,8 @@ export type Source = {
     kind: 'tmdb' | 'trakt' | 'link' | 'data',
     value: string,
     name: string,
+    // big pasted data / files are kept on this PC by the app server: value is "server:<id>"
+    size?: number,
 };
 
 const store = createLocalStore<Source[]>('dzmz-title-sources-v2', []);
@@ -31,7 +33,14 @@ const store = createLocalStore<Source[]>('dzmz-title-sources-v2', []);
 })();
 export const getSources = store.get;
 export const useSources = store.use;
-export const removeSource = (id: string) => store.set((current) => current.filter((source) => source.id !== id));
+export const removeSource = (id: string) => {
+    const source = store.get().find((entry) => entry.id === id);
+    if (source && source.value.startsWith('server:')) {
+        fetch(`${window.location.origin}/dzmz/sources/delete?id=${encodeURIComponent(source.value.slice(7))}`, { method: 'POST', headers: { 'x-dzmz': '1' } }).catch(() => undefined);
+        serverText.delete(source.value);
+    }
+    store.set((current) => current.filter((entry) => entry.id !== id));
+};
 
 export type SourceItem = {
     id: string,
@@ -574,9 +583,20 @@ const fillPostersFromTmdb = async (items: SourceItem[]) => {
     return stremioPoster(items);
 };
 
-// pasted text / a file: read straight from what was saved
-const readData = (source: Source) => {
-    const body = parseText(source.value);
+// pasted text / a file: read straight from what was saved (big ones from the app server)
+const serverText = new Map<string, string>();
+const dataText = async (source: Source) => {
+    if (!source.value.startsWith('server:')) return source.value;
+    const cached = serverText.get(source.value);
+    if (cached !== undefined) return cached;
+    const response = await fetch(`${window.location.origin}/dzmz/sources/file?id=${encodeURIComponent(source.value.slice(7))}`);
+    if (!response.ok) throw new Error(response.status === 404 ? 'the saved file is gone - remove it and add it again' : 'the app server did not answer');
+    const text = await response.text();
+    serverText.set(source.value, text);
+    return text;
+};
+const readData = async (source: Source) => {
+    const body = parseText(await dataText(source));
     othersByLink.set(source.value, othersInJson(body, 'https://localhost/'));
     return titlesInJson(body, 'movie');
 };
@@ -584,9 +604,8 @@ const readData = (source: Source) => {
 const loadOne = (source: Source, list: string, type: string): Promise<SourceItem[]> => {
     if (source.kind === 'tmdb') return loadTmdb(source.value, list, type);
     if (source.kind === 'data') {
-        return Promise.resolve().then(() => {
+        return readData(source).then((items) => {
             const kind = kindOf(type);
-            const items = readData(source);
             const matching = items.filter((item) => item.type === kind);
             return matching.length > 0 ? matching : items.map((item) => ({ ...item, type: kind }));
         });
@@ -612,7 +631,7 @@ export const loadSourceList = async (id: string, type: string): Promise<{ items:
         };
         const lists = await Promise.all(sources.map(async (source) => {
             if (source.kind === 'link' || source.kind === 'data') {
-                const titles = await (source.kind === 'data' ? Promise.resolve().then(() => readData(source)) : loadLink(source.value, type)).catch(why(source));
+                const titles = await (source.kind === 'data' ? readData(source) : loadLink(source.value, type)).catch(why(source));
                 const all = [...titles, ...(othersByLink.get(source.value) ?? [])];
                 if (all.length === 0 && !problems.some((problem) => problem.startsWith(`${source.name}:`))) problems.push(`${source.name}: no movies, shows or videos found in it`);
                 return all;
@@ -678,7 +697,6 @@ export const addSource = async (pasted: string, chosenName: string): Promise<{ o
     };
     // pasted JSON / feed text, or the contents of a file
     if (/^[\[{<]/.test(value.replace(/^\uFEFF/, ''))) {
-        if (value.length > 3 * 1024 * 1024) return { ok: false, message: 'That is too big to keep (over 3 MB). Use a smaller file or a link instead.' };
         try {
             const body = parseText(value);
             const items = dedupe(titlesInJson(body, 'movie'));
@@ -686,7 +704,15 @@ export const addSource = async (pasted: string, chosenName: string): Promise<{ o
             if (items.length === 0 && others.length === 0) return { ok: false, message: 'Read it, but found no movies, shows or videos in it.' };
             const name = chosenName.trim() || 'My data';
             const found = [items.length > 0 ? `${items.length} movies/shows` : null, others.length > 0 ? `${others.length} videos/other items` : null].filter(Boolean).join(' and ');
-            return add({ id, kind: 'data', value, name }, `Added "${name}" - ${found} found. See them in the Sources tab.`);
+            // over 1 MB: too big for the app's own storage - the app server keeps it as a file on this PC
+            if (value.length > 1024 * 1024) {
+                const response = await fetch(`${window.location.origin}/dzmz/sources/save?id=${id}`, { method: 'POST', headers: { 'x-dzmz': '1', 'content-type': 'text/plain; charset=utf-8' }, body: value }).catch(() => null);
+                const answer = response ? await response.json().catch(() => null) : null;
+                if (!response || !response.ok) return { ok: false, message: `Could not keep it: ${answer?.error ?? 'the app server did not answer'}.` };
+                serverText.set(`server:${id}`, value);
+                return add({ id, kind: 'data', value: `server:${id}`, name, size: value.length }, `Added "${name}" - ${found} found. See them in the Sources tab.`);
+            }
+            return add({ id, kind: 'data', value, name, size: value.length }, `Added "${name}" - ${found} found. See them in the Sources tab.`);
         } catch (error) {
             return { ok: false, message: `Could not read it: ${error instanceof Error ? error.message : String(error)}` };
         }
@@ -720,7 +746,7 @@ export const addSource = async (pasted: string, chosenName: string): Promise<{ o
 // everything one source has: movies, shows and videos (TMDB/Trakt: trending + popular of both)
 export const loadSourceItems = async (source: Source): Promise<SourceItem[]> => {
     if (source.kind === 'data') {
-        const titles = readData(source);
+        const titles = await readData(source);
         return fillPostersFromTmdb(dedupe([...titles, ...(othersByLink.get(source.value) ?? [])]));
     }
     if (source.kind === 'link') {

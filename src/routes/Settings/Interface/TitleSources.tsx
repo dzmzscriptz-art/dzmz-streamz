@@ -3,8 +3,9 @@ import { addSource, removeSource, useSources } from 'stremio/common/titleSources
 import { Group, Row, RowButton } from '../components';
 import styles from './ProfilePicture.less';
 
-const describe = (kind: string, value: string) => (kind === 'data' ?
-    `Pasted data / file (${Math.max(1, Math.round(value.length / 1024))} KB)`
+const sizeText = (chars: number) => (chars >= 1024 * 1024 ? `${(chars / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(chars / 1024))} KB`);
+const describe = (kind: string, value: string, size?: number) => (kind === 'data' ?
+    `Pasted data / file (${sizeText(size ?? value.length)}${value.startsWith('server:') ? ', kept as a file on this PC' : ''})`
     :
     `${kind === 'tmdb' ? 'TMDB key' : kind === 'trakt' ? 'Trakt key' : 'API link'}: ${hide(value)}`);
 const hide = (value: string) => (/^https?:\/\//i.test(value) ? value.replace(/([?&](api_?key|key|token|client_id|apikey)=)[^&]+/gi, '$1•••') : `${value.slice(0, 4)}•••${value.slice(-3)}`);
@@ -96,7 +97,7 @@ const TitleSources = () => {
                     key={source.id}
                     rowId={`titleSource-${source.id}`}
                     label={source.name}
-                    description={describe(source.kind, source.value)}
+                    description={describe(source.kind, source.value, source.size)}
                 >
                     <RowButton label={'Remove'} variant={'danger'} onClick={() => {
                         removeSource(source.id);

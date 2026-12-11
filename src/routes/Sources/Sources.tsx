@@ -84,7 +84,11 @@ const Sources = () => {
         series: inSource.filter((entry) => entry.type === 'series').length,
         other: inSource.filter((entry) => entry.type === 'other').length,
     }), [inSource]);
-    const shown = useMemo(() => inSource.filter((entry) => kind === 'all' || entry.type === kind), [inSource, kind]);
+    const matching = useMemo(() => inSource.filter((entry) => kind === 'all' || entry.type === kind), [inSource, kind]);
+    // big sources: a few hundred cards at a time, so the page stays fast
+    const [limit, setLimit] = useState(300);
+    useEffect(() => setLimit(300), [kind, only, entries]);
+    const shown = useMemo(() => matching.slice(0, limit), [matching, limit]);
 
     const open = (entry: Entry) => {
         if (entry.type !== 'other') {
@@ -137,7 +141,7 @@ const Sources = () => {
                     entries === null ?
                         <div className={styles['empty']}>Loading your sources...</div>
                         :
-                    shown.length === 0 ?
+                    matching.length === 0 ?
                         <div className={styles['empty']}>Nothing here{kind !== 'all' ? ' - try All' : ''}.</div>
                         :
                         <div className={styles['grid']}>
@@ -160,6 +164,14 @@ const Sources = () => {
                                     <div className={styles['meta']}>{[entry.year, entry.rating ? `★ ${entry.rating}` : null].filter(Boolean).join(' · ')}</div>
                                 </div>
                             ))}
+                            {
+                                matching.length > shown.length ?
+                                    <button className={styles['more']} onClick={() => setLimit((value) => value + 300)}>
+                                        Show more ({matching.length - shown.length} left)
+                                    </button>
+                                    :
+                                    null
+                            }
                         </div>
                 }
             </div>
