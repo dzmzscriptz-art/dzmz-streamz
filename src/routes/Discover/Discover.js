@@ -84,8 +84,11 @@ const loadImdbInterests = () => {
 // used when a catalog has no genre list of its own
 const DEFAULT_GENRES = [
     'Action', 'Adventure', 'Animation', 'Biography', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family',
-    'Fantasy', 'History', 'Horror', 'Mystery', 'Romance', 'Sci-Fi', 'Sport', 'Thriller', 'War', 'Western'
+    'Fantasy', 'History', 'Horror', 'Mystery', 'Romance', 'Sci-Fi', 'Sport', 'Thriller', 'War', 'Western',
+    'Reality-TV', 'Adult'
 ];
+// always offered as genre chips, even when the catalog's own genre list leaves them out
+const EXTRA_CHIP_GENRES = ['Reality-TV', 'Adult'];
 // while filtering on the client, prefetch this many screens ahead so
 // matches keep appearing without any button presses
 const FILTER_PREFETCH_SCREENS = 2.5;
@@ -201,7 +204,11 @@ const Discover = () => {
             return next;
         }, { replace: true });
     }, [setQueryParams]);
-    const clientGenreOptions = cinemeta !== null && cinemeta.genres.length > 0 ? cinemeta.genres : DEFAULT_GENRES;
+    const clientGenreOptions = React.useMemo(() => {
+        const base = cinemeta !== null && cinemeta.genres.length > 0 ? cinemeta.genres : DEFAULT_GENRES;
+        const have = new Set(base.map((genre) => String(genre).toLowerCase()));
+        return [...base, ...EXTRA_CHIP_GENRES.filter((genre) => !have.has(genre.toLowerCase()))];
+    }, [cinemeta]);
     // chips shown above the posters: Action, Comedy, Horror...
     const genreBar = React.useMemo(() => {
         if (discover.selected === null) {
