@@ -254,12 +254,52 @@ const loadTrakt = async (clientId: string, list: string, type: string): Promise<
 
 // ---------------------------------------------------------------- any API link
 
-// RSS / Atom / XML feeds: turned into plain objects (title, link, picture, date) so they are
-// read the same way as JSON
+// any XML -> the same kind of objects JSON gives (attributes and child tags become fields;
+// "video:title" becomes "title"), so the same finder reads it
+const xmlElementToObject = (element: Element): any => {
+    const children = Array.from(element.children);
+    const text = element.textContent?.trim() ?? '';
+    if (children.length === 0 && element.attributes.length === 0) return text;
+    const result: any = {};
+    Array.from(element.attributes).forEach((attr) => {
+        result[attr.localName || attr.name] = attr.value;
+    });
+    children.forEach((child) => {
+        const key = (child.localName || child.nodeName).replace(/^.*:/, '');
+        const value = xmlElementToObject(child);
+        if (result[key] === undefined) result[key] = value;
+        else if (Array.isArray(result[key])) result[key].push(value);
+        else result[key] = [result[key], value];
+    });
+    if (children.length === 0 && text) result.text = text;
+    return result;
+};
+
+// website XML often has bare "&" or HTML-only characters (&nbsp; ...) a strict reader refuses
+const HTML_ENTITIES: Record<string, string> = { nbsp: '160', copy: '169', reg: '174', trade: '8482', hellip: '8230', mdash: '8212', ndash: '8211', lsquo: '8216', rsquo: '8217', ldquo: '8220', rdquo: '8221', eacute: '233', egrave: '232', aacute: '225', agrave: '224', ouml: '246', uuml: '252', auml: '228', ccedil: '231', ntilde: '241', bull: '8226', middot: '183', laquo: '171', raquo: '187', times: '215' };
+const parseXml = (text: string): Document => {
+    const parser = new DOMParser();
+    const strict = parser.parseFromString(text, 'application/xml');
+    if (!strict.querySelector('parsererror')) return strict;
+    const cleaned = text
+        .replace(/&([a-z]+);/gi, (whole, name) => (HTML_ENTITIES[name.toLowerCase()] ? `&#${HTML_ENTITIES[name.toLowerCase()]};` : /^(amp|lt|gt|quot|apos)$/i.test(name) ? whole : `&amp;${name};`))
+        .replace(/&(?!(#\d+|#x[0-9a-f]+|[a-z]+);)/gi, '&amp;');
+    const fixed = parser.parseFromString(cleaned, 'application/xml');
+    if (!fixed.querySelector('parsererror')) return fixed;
+    // last try: the lenient web-page reader
+    return parser.parseFromString(text, 'text/html');
+};
+
+// RSS / Atom feeds: their entries turned into plain objects (title, link, picture, date);
+// any other XML: the whole document as objects
 const xmlToItems = (text: string) => {
-    const doc = new DOMParser().parseFromString(text, 'application/xml');
-    if (doc.querySelector('parsererror')) throw new Error('the link did not return JSON or a feed');
+    const doc = parseXml(text);
     const entries = Array.from(doc.querySelectorAll('item, entry'));
+    if (entries.length === 0) {
+        const root = doc.documentElement;
+        if (!root) throw new Error('could not read this XML');
+        return { [(root.localName || 'root').replace(/^.*:/, '')]: xmlElementToObject(root) };
+    }
     const textOf = (element: Element, selector: string) => element.getElementsByTagName(selector)[0]?.textContent?.trim() || undefined;
     const attrOf = (element: Element, tag: string, attr: string) => (element.getElementsByTagName(tag)[0]?.getAttribute(attr) || undefined);
     return entries.map((entry) => {
@@ -374,8 +414,8 @@ const pick = (node: any, keys: string[]) => {
     return undefined;
 };
 const OTHER_TITLE = ['title', 'name', 'Title', 'headline', 'caption'];
-const OTHER_IMAGE = ['thumb', 'thumbnail', 'thumbnail_url', 'thumbnailUrl', 'default_thumb', 'image', 'image_url', 'imageUrl', 'poster', 'cover', 'picture', 'preview', 'screenshot', 'thumbs.0', 'thumbnails.0', 'images.0'];
-const OTHER_LINK = ['video', 'video_url', 'videoUrl', 'url', 'link', 'webpage_url', 'video_url', 'videoUrl', 'embed', 'embed_url', 'embedUrl', 'file', 'stream', 'hls', 'm3u8', 'mp4', 'src', 'href', 'permalink'];
+const OTHER_IMAGE = ['thumb', 'thumbnail', 'thumbnail_loc', 'thumbnail_url', 'thumbnailUrl', 'image.url', 'img', 'default_thumb', 'image', 'image_url', 'imageUrl', 'poster', 'cover', 'picture', 'preview', 'screenshot', 'thumbs.0', 'thumbnails.0', 'images.0'];
+const OTHER_LINK = ['video', 'video_url', 'videoUrl', 'content_loc', 'player_loc', 'url', 'link', 'loc', 'webpage_url', 'video_url', 'videoUrl', 'embed', 'embed_url', 'embedUrl', 'file', 'stream', 'hls', 'm3u8', 'mp4', 'src', 'href', 'permalink'];
 // a direct video file anywhere in the item (also inside "sources", "files", "formats", ...)
 const VIDEO_FILE = /\.(mp4|webm|m4v|mov|mkv|m3u8|mpd)(\?|#|$)/i;
 const findVideoFile = (node: any, depth = 0): string | undefined => {
