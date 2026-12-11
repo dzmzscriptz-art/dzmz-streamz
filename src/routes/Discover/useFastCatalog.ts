@@ -98,11 +98,14 @@ const loadImdbList = async (id: string, type: string): Promise<{ items: any[], s
     } catch (caught) {
         reason = caught instanceof Error ? caught.message : String(caught);
     }
-    const plan = CINEMETA_BACKUP[id];
+    // an IMDb genre list: Cinemeta's own genre catalog is the backup
+    const genreList = id.match(/^genre-(movie|series)-([A-Za-z-]+)$/);
+    const plan: [string, string, number] | undefined = CINEMETA_BACKUP[id] ?? (genreList && genreList[2] !== 'Adult' ? [genreList[1], 'top', 300] : undefined);
     if (!plan) throw new Error(`IMDb: ${reason}`);
     const [backupType, catalog, limit] = plan;
+    const genreExtra = genreList ? [`genre=${encodeURIComponent(genreList[2])}`] : [];
     const pages = await runLimited(Array.from({ length: Math.ceil(limit / PAGE_SIZE) }, (_, index) => () =>
-        fetchPage(catalogUrl(backupType, catalog, index > 0 ? [`skip=${index * PAGE_SIZE}`] : []), backupType).catch(() => [])
+        fetchPage(catalogUrl(backupType, catalog, [...genreExtra, ...(index > 0 ? [`skip=${index * PAGE_SIZE}`] : [])]), backupType).catch(() => [])
     ), PARALLEL);
     const seen = new Set<string>();
     const items = pages.flat().filter((meta) => !seen.has(meta.id) && Boolean(seen.add(meta.id))).slice(0, limit);

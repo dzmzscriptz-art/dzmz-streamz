@@ -59,6 +59,28 @@ const readPreviewShown = () => {
         return false;
     }
 };
+// IMDb's genres (sub-genres are loaded from IMDb by the app server)
+const IMDB_GENRES = [
+    'Action', 'Adult', 'Adventure', 'Animation', 'Biography', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family',
+    'Fantasy', 'Film-Noir', 'Game-Show', 'History', 'Horror', 'Music', 'Musical', 'Mystery', 'News', 'Reality-TV',
+    'Romance', 'Sci-Fi', 'Short', 'Sport', 'Talk-Show', 'Thriller', 'War', 'Western'
+];
+const IMDB_GENRE_LIST = /^imdb:(genre|interest)-(movie|series)-(.+)$/;
+let imdbInterestsPromise = null;
+const loadImdbInterests = () => {
+    if (imdbInterestsPromise === null) {
+        imdbInterestsPromise = fetch(`${window.location.origin}/dzmz/imdb-interests`)
+            .then((response) => (response.ok ? response.json() : []))
+            .then((items) => (Array.isArray(items) ? items.filter((item) => item && typeof item.id === 'string' && typeof item.name === 'string') : []))
+            .catch(() => []);
+        // try again next time if IMDb did not answer
+        imdbInterestsPromise.then((items) => {
+            if (items.length === 0) imdbInterestsPromise = null;
+        });
+    }
+    return imdbInterestsPromise;
+};
+
 // used when a catalog has no genre list of its own
 const DEFAULT_GENRES = [
     'Action', 'Adventure', 'Animation', 'Biography', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family',
@@ -231,22 +253,72 @@ const Discover = () => {
             return next;
         }, { replace: true });
     }, [setQueryParams]);
+    // IMDb genre / sub-genre: a list straight from IMDb, most popular first
+    const imdbGenreMatch = dzList.match(IMDB_GENRE_LIST);
+    const imdbType = type === 'series' ? 'series' : 'movie';
+    const [imdbInterests, setImdbInterests] = React.useState([]);
+    React.useEffect(() => {
+        let alive = true;
+        loadImdbInterests().then((items) => {
+            if (alive) setImdbInterests(items);
+        });
+        return () => {
+            alive = false;
+        };
+    }, []);
+    // switching between Movies and Series keeps the chosen IMDb genre
+    React.useEffect(() => {
+        if (imdbGenreMatch && imdbGenreMatch[2] !== imdbType) {
+            setDzList(`imdb:${imdbGenreMatch[1]}-${imdbType}-${imdbGenreMatch[3]}`);
+        }
+    }, [imdbGenreMatch && imdbGenreMatch[0], imdbType, setDzList]);
+    const imdbGenreInput = React.useMemo(() => {
+        const value = imdbGenreMatch ? `${imdbGenreMatch[1]}:${imdbGenreMatch[3]}` : '';
+        const interestName = imdbGenreMatch && imdbGenreMatch[1] === 'interest' ?
+            (imdbInterests.find(({ id }) => id === imdbGenreMatch[3])?.name ?? 'IMDb sub-genre')
+            :
+            null;
+        const options = [
+            { value: '', label: 'Off', default: true },
+            ...IMDB_GENRES.map((genre) => ({ value: `genre:${genre}`, label: genre, default: false })),
+            ...(imdbInterests.length > 0 ? [{ value: '__sep', label: '── Sub-genres ──', default: false }] : []),
+            ...imdbInterests.map(({ id, name }) => ({ value: `interest:${id}`, label: name, default: false })),
+        ];
+        return {
+            id: 'year:imdbgenre',
+            label: 'IMDb genre',
+            active: imdbGenreMatch !== null,
+            options,
+            value,
+            title: imdbGenreMatch ? `IMDb: ${interestName ?? imdbGenreMatch[3]}` : () => 'IMDb genre',
+            onSelect: (next) => {
+                if (next === '__sep') return;
+                if (!next) {
+                    if (imdbGenreMatch) setDzList('');
+                    return;
+                }
+                const [kind, key] = [next.slice(0, next.indexOf(':')), next.slice(next.indexOf(':') + 1)];
+                setDzList(`imdb:${kind}-${imdbType}-${key}`);
+            },
+        };
+    }, [imdbGenreMatch && imdbGenreMatch[0], imdbInterests, imdbType, setDzList]);
     const listInput = React.useMemo(() => {
         const current = LIST_OPTIONS.find(({ value }) => value === dzList) ?? LIST_OPTIONS[0];
+        const listActive = dzList !== '' && !IMDB_GENRE_LIST.test(dzList);
         return {
             id: 'year:list',
             label: 'List',
-            active: dzList !== '',
+            active: listActive,
             options: LIST_OPTIONS.map(({ value, label }) => ({ value, label, default: value === '' })),
-            value: dzList,
-            title: dzList ? current.label : () => 'List',
+            value: listActive ? dzList : '',
+            title: listActive ? current.label : () => 'List',
             onSelect: setDzList,
         };
     }, [dzList, setDzList]);
     // core-provided filters + our client-side year range
     const filterInputs = React.useMemo(() => {
-        return [...selectInputs, listInput, yearFilter.fromInput, yearFilter.toInput, ...(genreInput !== null ? [genreInput] : [])];
-    }, [selectInputs, listInput, yearFilter.fromInput, yearFilter.toInput, genreInput]);
+        return [...selectInputs, listInput, imdbGenreInput, yearFilter.fromInput, yearFilter.toInput, ...(genreInput !== null ? [genreInput] : [])];
+    }, [selectInputs, listInput, imdbGenreInput, yearFilter.fromInput, yearFilter.toInput, genreInput]);
     const [filtersOpen, openFilters, closeFilters] = useBinaryState(false);
     const selectedTypeOption = selectInputs[0].options.find(({ value }) => value === selectInputs[0].value);
     const selectedCatalogOption = selectInputs[1].options.find(({ value }) => value === selectInputs[1].value);
@@ -812,11 +884,23 @@ const Discover = () => {
                             {
                                 !isEpgLayout ?
                                     <MultiselectMenu
-                                        className={classnames(styles['year-input'], styles['list-input'], { [styles['active']]: dzList !== '' })}
+                                        className={classnames(styles['year-input'], styles['list-input'], { [styles['active']]: listInput.active })}
                                         title={listInput.title}
                                         options={listInput.options}
                                         value={listInput.value}
                                         onSelect={listInput.onSelect}
+                                    />
+                                    :
+                                    null
+                            }
+                            {
+                                !isEpgLayout ?
+                                    <MultiselectMenu
+                                        className={classnames(styles['year-input'], styles['list-input'], { [styles['active']]: imdbGenreInput.active })}
+                                        title={imdbGenreInput.title}
+                                        options={imdbGenreInput.options}
+                                        value={imdbGenreInput.value}
+                                        onSelect={imdbGenreInput.onSelect}
                                     />
                                     :
                                     null

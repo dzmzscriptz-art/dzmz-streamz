@@ -127,6 +127,11 @@ const handler = (req, res) => {
     if ((req.url || '').startsWith('/dzmz/skip?')) {
         return skipHandler(req, res);
     }
+    if ((req.url || '').split('?')[0] === '/dzmz/imdb-interests') {
+        return loadInterests()
+            .then((items) => send(res, 200, JSON.stringify(items), { 'content-type': 'application/json' }))
+            .catch((error) => send(res, 502, JSON.stringify({ error: error.message }), { 'content-type': 'application/json' }));
+    }
     if ((req.url || '').startsWith('/dzmz/imdb/')) {
         return imdbHandler(req, res);
     }
@@ -199,6 +204,83 @@ const IMDB_CHARTS = {
         paths: [1, 251, 501, 751].map((start) => `/search/title/?title_type=tv_series,tv_miniseries&sort=num_votes,desc&count=250&start=${start}`),
     },
 };
+// IMDb's genres and sub-genres ("interests"), as lists made on request:
+//   genre-movie-Action, genre-series-Sci-Fi, interest-movie-in0000001 ...
+// most popular first, up to 1000 titles
+const IMDB_GENRES = [
+    'Action', 'Adult', 'Adventure', 'Animation', 'Biography', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family',
+    'Fantasy', 'Film-Noir', 'Game-Show', 'History', 'Horror', 'Music', 'Musical', 'Mystery', 'News', 'Reality-TV',
+    'Romance', 'Sci-Fi', 'Short', 'Sport', 'Talk-Show', 'Thriller', 'War', 'Western',
+];
+const dynamicChart = (name) => {
+    const graphqlTypes = (type) => (type === 'series' ? '["tvSeries", "tvMiniSeries"]' : '["movie"]');
+    const webTypes = (type) => (type === 'series' ? 'tv_series,tv_miniseries' : 'feature');
+    const popular = '{ sortBy: POPULARITY, sortOrder: ASC }';
+    let match = name.match(/^genre-(movie|series)-([A-Za-z-]+)$/);
+    if (match && IMDB_GENRES.includes(match[2])) {
+        const [, type, genre] = match;
+        const adult = genre === 'Adult';
+        return {
+            type,
+            graphql: searchQuery(`{ genreConstraint: { allGenreIds: ["${genre}"] }, titleTypeConstraint: { anyTitleTypeIds: ${graphqlTypes(type)} }${adult ? ', explicitContentConstraint: { explicitContentFilter: INCLUDE_ADULT }' : ''} }`, popular),
+            paths: [1, 251].map((start) => `/search/title/?genres=${genre.toLowerCase()}&title_type=${webTypes(type)}&sort=moviemeter,asc&count=250&start=${start}${adult ? '&adult=include' : ''}`),
+            cinemeta: adult ? null : [type, 'top', 300, genre],
+        };
+    }
+    match = name.match(/^interest-(movie|series)-(in\d{7})$/);
+    if (match) {
+        const [, type, interest] = match;
+        return {
+            type,
+            graphql: searchQuery(`{ interestConstraint: { allInterestIds: ["${interest}"] }, titleTypeConstraint: { anyTitleTypeIds: ${graphqlTypes(type)} } }`, popular),
+            paths: [1, 251].map((start) => `/search/title/?interests=${interest}&title_type=${webTypes(type)}&sort=moviemeter,asc&count=250&start=${start}`),
+        };
+    }
+    return null;
+};
+
+// the list of IMDb sub-genres (Heist, Slasher Horror, Superhero, K-Drama, ...), from imdb.com/interest/all
+const INTERESTS_CACHE_MS = 24 * 60 * 60 * 1000;
+let interestsCache = null;
+const loadInterests = async () => {
+    if (interestsCache && Date.now() - interestsCache.at < INTERESTS_CACHE_MS) return interestsCache.items;
+    const html = await fetchText('https://www.imdb.com/interest/all/');
+    const found = new Map();
+    const add = (id, name) => {
+        if (typeof name !== 'string') return;
+        const clean = name.replace(/&amp;/g, '&').replace(/&#x27;|&#39;/g, "'").replace(/\s+/g, ' ').trim();
+        if (/^in\d{7}$/.test(id) && clean.length > 1 && clean.length < 60 && !found.has(id)) found.set(id, clean);
+    };
+    const next = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+    if (next) {
+        try {
+            const walk = (node, depth) => {
+                if (!node || typeof node !== 'object' || depth > 40) return;
+                if (Array.isArray(node)) return node.forEach((child) => walk(child, depth + 1));
+                if (typeof node.id === 'string' && /^in\d{7}$/.test(node.id)) {
+                    const text = (node.primaryText && node.primaryText.text) || (node.name && (node.name.text || node.name)) || node.text || (node.titleText && node.titleText.text);
+                    add(node.id, text);
+                }
+                Object.values(node).forEach((child) => walk(child, depth + 1));
+            };
+            walk(JSON.parse(next[1]), 0);
+        } catch (_) {
+            // fall back to the links below
+        }
+    }
+    const links = /href="\/interest\/(in\d{7})\/?[^"]*"[^>]*>(?:\s*<[^>]+>)*\s*([^<]{2,60}?)\s*</g;
+    let link;
+    while ((link = links.exec(html)) !== null) add(link[1], link[2]);
+    const mainGenres = new Set(IMDB_GENRES.map((genre) => genre.toLowerCase()));
+    const items = [...found.entries()]
+        .map(([id, name]) => ({ id, name }))
+        .filter(({ name }) => !mainGenres.has(name.toLowerCase()))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    if (items.length === 0) throw new Error('no sub-genres found on IMDb');
+    interestsCache = { at: Date.now(), items };
+    return items;
+};
+
 const IMDB_CACHE_MS = 6 * 60 * 60 * 1000;
 const imdbCache = new Map();
 
@@ -420,14 +502,15 @@ const CINEMETA_FALLBACK = {
     'mostvoted-series': ['series', 'top', 1000],
 };
 
-const loadFromCinemeta = async (name) => {
-    const plan = CINEMETA_FALLBACK[name];
+const loadFromCinemeta = async (name, chart) => {
+    const plan = CINEMETA_FALLBACK[name] || (chart && chart.cinemeta);
     if (!plan) return [];
-    const [type, catalog, limit] = plan;
+    const [type, catalog, limit, genre] = plan;
     const items = [];
     const seen = new Set();
     while (items.length < limit) {
-        const extra = items.length > 0 ? `/skip=${items.length}` : '';
+        const extras = [genre ? `genre=${encodeURIComponent(genre)}` : null, items.length > 0 ? `skip=${items.length}` : null].filter(Boolean);
+        const extra = extras.length > 0 ? `/${extras.join('&')}` : '';
         const json = JSON.parse(await fetchText(`https://v3-cinemeta.strem.io/catalog/${type}/${catalog}${extra}.json`));
         const metas = json && Array.isArray(json.metas) ? json.metas : [];
         const fresh = metas.filter((meta) => meta && /^tt\d+$/.test(meta.id) && !seen.has(meta.id));
@@ -920,7 +1003,7 @@ const skipHandler = async (req, res) => {
 
 const imdbHandler = async (req, res) => {
     const name = decodeURIComponent((req.url || '').split('?')[0].replace(/^\/dzmz\/imdb\//, '').replace(/\/$/, ''));
-    const chart = IMDB_CHARTS[name];
+    const chart = IMDB_CHARTS[name] || dynamicChart(name);
     if (!chart) {
         return send(res, 404, JSON.stringify({ error: 'Unknown chart' }), { 'content-type': 'application/json' });
     }
@@ -957,7 +1040,7 @@ const imdbHandler = async (req, res) => {
     } catch (error) {
         if (cached) return send(res, 200, JSON.stringify(cached.items), { 'content-type': 'application/json' });
         try {
-            const items = await loadFromCinemeta(name);
+            const items = await loadFromCinemeta(name, chart);
             if (items.length > 0) {
                 imdbCache.set(name, { at: Date.now() - IMDB_CACHE_MS + 30 * 60 * 1000, items, source: 'Cinemeta backup' });
                 return send(res, 200, JSON.stringify(items), { 'content-type': 'application/json', 'x-dzmz-source': 'Cinemeta backup' });
