@@ -78,6 +78,17 @@ const App = () => {
     }, [toggleShortcutModal, toggleGamepadModal, changeInterfaceScale, navigate, goBack]);
 
     React.useEffect(() => {
+        // the removed "Title sources" feature: forget its saved keys, links and lookups
+        ['dzmz-title-sources', 'dzmz-title-sources-v2', 'dzmz-tmdb-imdb', 'dzmz-tmdb-posters'].forEach((key) => {
+            try {
+                localStorage.removeItem(key);
+            } catch (_) {
+                // storage not available
+            }
+        });
+    }, []);
+
+    React.useEffect(() => {
         const prevPath = previousPathRef.current;
         previousPathRef.current = locationPath;
         if (prevPath !== locationPath) {

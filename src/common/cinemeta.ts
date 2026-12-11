@@ -9,8 +9,6 @@ export type MetaPreview = {
     imdbRating: string | null,
     description: string | null,
     genres: string[],
-    // only for items from your title sources without an IMDb id: opened when clicked
-    link?: string,
 };
 
 const CINEMETA = 'https://v3-cinemeta.strem.io';

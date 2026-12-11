@@ -355,6 +355,9 @@ try {
         }
     } catch { }
 
+    # files kept by the removed "Title sources" feature
+    try { Remove-Item (Join-Path $env:LOCALAPPDATA 'DZMZ STREAMZ\sources') -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+
     # ---------- 2. install + build ----------
     $needsInstall = -not (Test-Path (Join-Path $ProjectDir 'node_modules'))
     if (-not (Test-Path $BuildStamp) -or -not (Test-Path (Join-Path $ProjectDir 'build\index.html'))) {

@@ -114,9 +114,6 @@ const handler = (req, res) => {
     if ((req.url || '').startsWith('/dzmz/proxy?')) {
         return proxyHandler(req, res);
     }
-    if ((req.url || '').startsWith('/dzmz/sources/')) {
-        return sourcesHandler(req, res);
-    }
     if ((req.url || '').startsWith('/dzmz/vault/')) {
         return vaultHandler(req, res);
     }
@@ -823,52 +820,6 @@ const fetchBuffer = (url, redirects = 3) => new Promise((resolve, reject) => {
     request.on('timeout', () => request.destroy(new Error('took too long')));
     request.on('error', reject);
 });
-
-// ---------- title sources too big for the app's own storage: kept as files on this PC ----------
-// %LOCALAPPDATA%\DZMZ STREAMZ\sources\<id>.txt
-const SOURCES_LIMIT = 200 * 1024 * 1024;
-const sourcesDir = () => {
-    const pathMod = require('path');
-    const local = process.env.LOCALAPPDATA || pathMod.join(require('os').homedir(), 'AppData', 'Local');
-    return pathMod.join(local, 'DZMZ STREAMZ', 'sources');
-};
-const sourcesHandler = async (req, res) => {
-    const fsMod = require('fs');
-    const pathMod = require('path');
-    const url = new URL(req.url, 'http://localhost');
-    const json = (status, body) => send(res, status, JSON.stringify(body), { 'content-type': 'application/json' });
-    const action = url.pathname.replace('/dzmz/sources/', '');
-    const id = url.searchParams.get('id') || '';
-    if (!/^[a-z0-9]{4,40}$/i.test(id)) return json(400, { error: 'bad id' });
-    const file = pathMod.join(sourcesDir(), `${id}.txt`);
-    if (req.method === 'GET' && action === 'file') {
-        try {
-            return send(res, 200, fsMod.readFileSync(file, 'utf8'), { 'content-type': 'text/plain; charset=utf-8' });
-        } catch (_) {
-            return json(404, { error: 'that saved source is gone' });
-        }
-    }
-    if (req.method !== 'POST' || req.headers['x-dzmz'] !== '1') return json(403, { error: 'forbidden' });
-    if (action === 'save') {
-        try {
-            const body = await readBody(req, SOURCES_LIMIT);
-            fsMod.mkdirSync(sourcesDir(), { recursive: true });
-            fsMod.writeFileSync(file, body, 'utf8');
-            return json(200, { ok: true, size: Buffer.byteLength(body) });
-        } catch (error) {
-            return json(error && error.message === 'too big' ? 413 : 500, { error: error && error.message === 'too big' ? 'over 200 MB' : String(error && error.message) });
-        }
-    }
-    if (action === 'delete') {
-        try {
-            fsMod.unlinkSync(file);
-        } catch (_) {
-            // already gone
-        }
-        return json(200, { ok: true });
-    }
-    return json(404, { error: 'unknown' });
-};
 
 const vaultHandler = async (req, res) => {
     const fsMod = require('fs');

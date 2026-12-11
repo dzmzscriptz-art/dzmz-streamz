@@ -48,8 +48,6 @@ const LIST_OPTIONS = [
 const styles = require('./styles');
 
 const { default: toPath } = require('stremio-router/toPath');
-const { usePlatform } = require('stremio/common/Platform');
-const DIRECT_VIDEO = /\.(mp4|webm|m4v|mov|mkv|m3u8|mpd)(\?|#|$)/i;
 
 const SCROLL_TO_BOTTOM_THRESHOLD = 400;
 // whether the big details panel on the right is shown (off by default: more room for posters)
@@ -283,7 +281,7 @@ const Discover = () => {
             onSelect: setClientGenre
         };
     }, [serverGenreExtra, discover.selected, clientGenre, clientGenreOptions, setClientGenre, t]);
-    const [coreSelectInputs, hasNextPage] = useSelectableInputs(discover, preservedQuery);
+    const [selectInputs, hasNextPage] = useSelectableInputs(discover, preservedQuery);
     const setDzList = React.useCallback((value) => {
         setQueryParams((params) => {
             const next = new URLSearchParams(params);
@@ -291,23 +289,20 @@ const Discover = () => {
             return next;
         }, { replace: true });
     }, [setQueryParams]);
-    // your title sources (Settings > Title sources) add their lists here
-    // your title sources have their own tab now (Sources, under Vault)
-    const selectInputs = coreSelectInputs;
-    const listOptions = LIST_OPTIONS;
+
     const listInput = React.useMemo(() => {
-        const current = listOptions.find(({ value }) => value === dzList) ?? listOptions[0];
+        const current = LIST_OPTIONS.find(({ value }) => value === dzList) ?? LIST_OPTIONS[0];
         const listActive = dzList !== '' && !IMDB_GENRE_LIST.test(dzList);
         return {
             id: 'year:list',
             label: 'List',
             active: listActive,
-            options: listOptions.map(({ value, label }) => ({ value, label, default: value === '' })),
+            options: LIST_OPTIONS.map(({ value, label }) => ({ value, label, default: value === '' })),
             value: listActive ? dzList : '',
             title: listActive ? current.label : () => 'List',
             onSelect: setDzList,
         };
-    }, [dzList, setDzList, listOptions]);
+    }, [dzList, setDzList]);
     // core-provided filters + our client-side year range
     const filterInputs = React.useMemo(() => {
         return [...selectInputs, listInput, yearFilter.fromInput, yearFilter.toInput, ...(genreInput !== null ? [genreInput] : [])];
@@ -351,16 +346,6 @@ const Discover = () => {
     }, [discover.catalog, yearFilter.matches, clientGenre]);
     // Cinemeta + a year filter: load whole years straight from Cinemeta, in parallel
     const isEpgCatalog = discover.selectable.catalogs.find(({ selected }) => selected)?.isEpgGuide === true;
-    const platform = usePlatform();
-    // direct video files play here; anything else opens in your browser
-    const [sourceVideo, setSourceVideo] = React.useState(null);
-    const [sourceVideoError, setSourceVideoError] = React.useState(false);
-    React.useEffect(() => setSourceVideoError(false), [sourceVideo]);
-    const openSourceLink = React.useCallback((link) => {
-        if (typeof link !== 'string') return;
-        if (DIRECT_VIDEO.test(link)) setSourceVideo(link);
-        else platform.openExternal(link);
-    }, [platform]);
     const fastGenre = serverGenreExtra !== null ?
         (cinemeta !== null && cinemeta.onYearCatalog ? null : queryParams.get('genre'))
         :
@@ -626,28 +611,14 @@ const Discover = () => {
             return (
                 <div ref={fastContainerRef} className={classnames(styles['meta-items-container'], 'animation-fade-in')} onScroll={onFastScroll}>
                     {fast.items.map((meta) => (
-                        meta.link ?
-                            // a video/item from your sources without an IMDb id: opens its own link
-                            <MetaItem
-                                key={meta.id}
-                                type={meta.type}
-                                name={meta.name}
-                                poster={meta.poster}
-                                posterShape={'poster'}
-                                onClick={(event) => {
-                                    event.preventDefault();
-                                    openSourceLink(meta.link);
-                                }}
-                            />
-                            :
-                            <MetaItem
-                                key={meta.id}
-                                type={meta.type}
-                                name={meta.name}
-                                poster={meta.poster}
-                                posterShape={'poster'}
-                                href={`#/metadetails/${encodeURIComponent(meta.type)}/${encodeURIComponent(meta.id)}`}
-                            />
+                        <MetaItem
+                            key={meta.id}
+                            type={meta.type}
+                            name={meta.name}
+                            poster={meta.poster}
+                            posterShape={'poster'}
+                            href={`#/metadetails/${encodeURIComponent(meta.type)}/${encodeURIComponent(meta.id)}`}
+                        />
                     ))}
                     {
                         fast.loading && fast.items.length === 0 ?
@@ -1010,40 +981,6 @@ const Discover = () => {
                     null
             }
             <FiltersSheet inputs={isEpgLayout ? selectInputs : filterInputs} show={isMobile && filtersOpen} onCloseRequest={closeFilters} />
-            {
-                sourceVideo !== null ?
-                    // a video from your sources, played right here (Esc or click outside to close)
-                    <div
-                        style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0, 0, 0, 0.85)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: '1rem' }}
-                        onClick={(event) => {
-                            if (event.target === event.currentTarget) setSourceVideo(null);
-                        }}
-                        onKeyDown={(event) => {
-                            if (event.key === 'Escape') setSourceVideo(null);
-                        }}
-                        tabIndex={-1}
-                    >
-                        <video
-                            src={sourceVideo}
-                            controls
-                            autoPlay
-                            style={{ maxWidth: '90vw', maxHeight: '80vh', borderRadius: '0.8rem', background: '#000' }}
-                            onError={() => setSourceVideoError(true)}
-                        />
-                        {
-                            sourceVideoError ?
-                                <div style={{ color: '#fff', opacity: 0.85 }}>This video can't play inside the app - use "Open in browser".</div>
-                                :
-                                null
-                        }
-                        <div style={{ display: 'flex', gap: '1rem' }}>
-                            <Button className={styles['year-filter-button']} title={'Open in browser'} onClick={() => platform.openExternal(sourceVideo)}>Open in browser</Button>
-                            <Button className={styles['year-filter-button']} title={'Close'} onClick={() => setSourceVideo(null)}>Close</Button>
-                        </div>
-                    </div>
-                    :
-                    null
-            }
             {
                 filtersOpen && !isMobile ?
                     <ModalDialog title={t('CATALOG_FILTERS')} className={styles['selectable-inputs-modal']} onCloseRequest={closeFilters}>

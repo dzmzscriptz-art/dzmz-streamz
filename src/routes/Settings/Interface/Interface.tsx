@@ -7,7 +7,6 @@ import SpotlightSettings, { type SpotlightState } from './SpotlightSettings';
 import Appearance from '../Appearance';
 import CustomTheme from './CustomTheme';
 import HiddenRows from './HiddenRows';
-import TitleSources from './TitleSources';
 import FriendsPrivacy from './FriendsPrivacy';
 import ProfilePicture from './ProfilePicture';
 import BackupRestore from './BackupRestore';
@@ -54,7 +53,6 @@ const Interface = ({ profile, spotlight }: Props) => {
                     <Appearance profile={profile} />
             }
             <HiddenRows />
-            <TitleSources />
             <Group title={t('SETTINGS_SECTION_BOARD')}>
                 <SpotlightSettings profile={profile} spotlight={spotlight} />
             </Group>
