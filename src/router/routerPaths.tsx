@@ -48,6 +48,12 @@ export default [
         element: <routes.Vault />,
     },
     {
+        id: 'sources',
+        path: '/sources',
+        view: 1,
+        element: <routes.Sources />,
+    },
+    {
         id: 'stats',
         path: '/stats',
         view: 1,

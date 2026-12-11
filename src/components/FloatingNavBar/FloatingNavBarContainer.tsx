@@ -14,13 +14,14 @@ const TABS = [
     { id: 'wheel', label: 'Wheel', icon: 'rotate', iconOutline: 'rotate', to: '/wheel' },
     { id: 'party', label: 'Watch Party', icon: 'tv', to: '/party' },
     { id: 'vault', label: 'Vault', icon: 'lock', iconOutline: 'lock', to: '/vault' },
+    { id: 'sources', label: 'Sources', icon: 'network', iconOutline: 'network', to: '/sources' },
     { id: 'stats', label: 'Stats', icon: 'speed', iconOutline: 'speed', to: '/stats' },
     { id: 'addons', label: 'ADDONS', icon: 'addons', to: '/addons' },
     { id: 'settings', label: 'SETTINGS', icon: 'settings', to: '/settings' },
 ];
 
 const VISIBLE_ROUTES = new Set([
-    'board', 'discover', 'library', 'favorites', 'wheel', 'party', 'vault', 'stats', 'calendar',
+    'board', 'discover', 'library', 'favorites', 'wheel', 'party', 'vault', 'sources', 'stats', 'calendar',
     'continue_watching', 'search', 'addons', 'settings',
     'metadetails', 'downloads', 'profiles', 'manage_profiles',
 ]);

@@ -19,6 +19,7 @@ const { default: Wheel } = require('./Wheel');
 const { default: Stats } = require('./Stats');
 const { default: Party } = require('./Party');
 const { default: Vault } = require('./Vault');
+const { default: Sources } = require('./Sources');
 
 module.exports = {
     Addons,
@@ -40,4 +41,5 @@ module.exports = {
     Stats,
     Party,
     Vault,
+    Sources,
 };

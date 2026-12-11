@@ -669,3 +669,26 @@ export const addSource = async (pasted: string, chosenName: string): Promise<{ o
     if (await testTrakt(value)) return add({ id, kind: 'trakt', value, name: chosenName.trim() || 'Trakt' }, 'Recognised as a Trakt key and added. Its lists are in Discover > List.');
     return { ok: false, message: 'This key was not recognised (TMDB and Trakt keys work on their own). For other sites, paste the full API link that returns movies or shows.' };
 };
+
+// ---------------------------------------------------------------- the Sources tab
+
+// everything one source has: movies, shows and videos (TMDB/Trakt: trending + popular of both)
+export const loadSourceItems = async (source: Source): Promise<SourceItem[]> => {
+    if (source.kind === 'data') {
+        const titles = readData(source);
+        return fillPostersFromTmdb(dedupe([...titles, ...(othersByLink.get(source.value) ?? [])]));
+    }
+    if (source.kind === 'link') {
+        const titles = await loadLink(source.value, 'movie');
+        return fillPostersFromTmdb(dedupe([...titles, ...(othersByLink.get(source.value) ?? [])]));
+    }
+    let lastError: unknown = null;
+    const lists = await Promise.all(([['trending', 'movie'], ['popular', 'movie'], ['trending', 'series'], ['popular', 'series']] as const)
+        .map(([list, type]) => loadOne(source, list, type).catch((error) => {
+            lastError = error;
+            return [] as SourceItem[];
+        })));
+    const all = dedupe(lists.flat());
+    if (all.length === 0 && lastError) throw lastError;
+    return fillPostersFromTmdb(all);
+};
