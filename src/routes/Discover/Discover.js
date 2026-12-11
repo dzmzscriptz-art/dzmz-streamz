@@ -48,6 +48,7 @@ const LIST_OPTIONS = [
 const styles = require('./styles');
 
 const { default: toPath } = require('stremio-router/toPath');
+const { useSources, sourceListOptions } = require('stremio/common/titleSources');
 
 const SCROLL_TO_BOTTOM_THRESHOLD = 400;
 // whether the big details panel on the right is shown (off by default: more room for posters)
@@ -289,19 +290,22 @@ const Discover = () => {
             return next;
         }, { replace: true });
     }, [setQueryParams]);
+    // your title sources (Settings > Title sources) add their lists here
+    const titleSources = useSources();
+    const listOptions = React.useMemo(() => [...LIST_OPTIONS, ...sourceListOptions(titleSources, type)], [titleSources, type]);
     const listInput = React.useMemo(() => {
-        const current = LIST_OPTIONS.find(({ value }) => value === dzList) ?? LIST_OPTIONS[0];
+        const current = listOptions.find(({ value }) => value === dzList) ?? listOptions[0];
         const listActive = dzList !== '' && !IMDB_GENRE_LIST.test(dzList);
         return {
             id: 'year:list',
             label: 'List',
             active: listActive,
-            options: LIST_OPTIONS.map(({ value, label }) => ({ value, label, default: value === '' })),
+            options: listOptions.map(({ value, label }) => ({ value, label, default: value === '' })),
             value: listActive ? dzList : '',
             title: listActive ? current.label : () => 'List',
             onSelect: setDzList,
         };
-    }, [dzList, setDzList]);
+    }, [dzList, setDzList, listOptions]);
     // core-provided filters + our client-side year range
     const filterInputs = React.useMemo(() => {
         return [...selectInputs, listInput, yearFilter.fromInput, yearFilter.toInput, ...(genreInput !== null ? [genreInput] : [])];

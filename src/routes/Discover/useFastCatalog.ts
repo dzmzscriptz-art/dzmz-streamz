@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { loadSourceList } from 'stremio/common/titleSources';
 import type { MetaPreview } from 'stremio/common/cinemeta';
 
 // DZMZ fast browsing. Loads titles straight from Cinemeta (or IMDb's charts via
@@ -10,7 +11,7 @@ import type { MetaPreview } from 'stremio/common/cinemeta';
 //   featured   - Cinemeta "Featured"
 //   imdb:<id>  - an IMDb chart (Top 250, Most Popular, Top 1000, ...)
 
-export type FastList = 'any' | 'popular' | 'new' | 'featured' | `imdb:${string}`;
+export type FastList = 'any' | 'popular' | 'new' | 'featured' | `imdb:${string}` | `src:${string}`;
 
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const PAGE_SIZE = 100;
@@ -251,9 +252,9 @@ const useFastCatalog = (options: Options) => {
             state.current.busy = true;
             setLoading(true);
             try {
-                if (list.startsWith('imdb:')) {
-                    // IMDb chart: comes complete from the app's own server
-                    const loaded = await loadImdbList(list.slice(5), type);
+                if (list.startsWith('imdb:') || list.startsWith('src:')) {
+                    // IMDb chart (from the app's own server) or one of your title sources (TMDB, Trakt, TVMaze)
+                    const loaded = list.startsWith('src:') ? await loadSourceList(list.slice(4), type) : await loadImdbList(list.slice(5), type);
                     if (cancelled) return;
                     setSource(loaded.source);
                     const metas = loaded.items.map((entry: any) => toPreview(entry, entry?.type ?? type)).filter((meta: MetaPreview | null): meta is MetaPreview => meta !== null && matches(meta));
