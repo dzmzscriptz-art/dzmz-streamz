@@ -308,13 +308,21 @@ const Discover = () => {
                 value: mySourcesOn ? MY_SOURCES_OPTION : input.value,
                 title: mySourcesOn ? 'My sources' : input.title,
                 onSelect: (value) => {
-                    if (value === MY_SOURCES_OPTION) return setDzList(MY_SOURCES_LIST);
+                    if (value === MY_SOURCES_OPTION) {
+                        // start clean: no genre / year filter left over from another page
+                        return setQueryParams((params) => {
+                            const next = new URLSearchParams(params);
+                            [YEAR_FROM_PARAM, YEAR_TO_PARAM, YEAR_GENRE_PARAM, 'genre'].forEach((name) => next.delete(name));
+                            next.set(LIST_PARAM, MY_SOURCES_LIST);
+                            return next;
+                        }, { replace: true });
+                    }
                     if (mySourcesOn) setDzList('');
                     input.onSelect(value);
                 },
             };
         });
-    }, [coreSelectInputs, titleSources.length, mySourcesOn, setDzList]);
+    }, [coreSelectInputs, titleSources.length, mySourcesOn, setDzList, setQueryParams]);
     const listOptions = React.useMemo(() => [...LIST_OPTIONS, ...sourceListOptions(titleSources, type)], [titleSources, type]);
     const listInput = React.useMemo(() => {
         const current = listOptions.find(({ value }) => value === dzList) ?? listOptions[0];
