@@ -395,7 +395,42 @@ const hashOf = (text: string) => {
     for (let index = 0; index < text.length; index++) hash = (Math.imul(31, hash) + text.charCodeAt(index)) | 0;
     return (hash >>> 0).toString(36);
 };
+// Internet Archive (archive.org/metadata/...): files are listed by name only. Each video once,
+// in the format a browser plays (mp4 > webm > ogv), with archive.org's own thumbnail.
+const archiveItems = (body: any): SourceItem[] | null => {
+    const identifier = body?.metadata?.identifier;
+    if (typeof identifier !== 'string' || !Array.isArray(body?.files)) return null;
+    const base = `https://archive.org/download/${encodeURIComponent(identifier)}/`;
+    const fileUrl = (name: string) => base + name.split('/').map(encodeURIComponent).join('/');
+    const playable = (file: any) => /\.(mp4|m4v|webm|ogv)$/i.test(file?.name ?? '');
+    const rank = (name: string) => (/\.(mp4|m4v)$/i.test(name) ? 0 : /\.webm$/i.test(name) ? 1 : 2);
+    const files: any[] = body.files.filter((file: any) => file && typeof file.name === 'string');
+    const best = new Map<string, any>();
+    files.filter(playable).forEach((file) => {
+        const key = typeof file.original === 'string' ? file.original : file.name;
+        const seen = best.get(key);
+        if (!seen || rank(file.name) < rank(seen.name)) best.set(key, file);
+    });
+    const year = typeof body.metadata.date === 'string' ? (body.metadata.date.match(/\d{4}/)?.[0] ?? null) : (typeof body.metadata.publicdate === 'string' ? body.metadata.publicdate.slice(0, 4) : null);
+    const tile = `https://archive.org/services/img/${encodeURIComponent(identifier)}`;
+    return Array.from(best.entries()).map(([key, file]) => {
+        const thumb = files.find((other) => other.format === 'Thumbnail' && other.original === key);
+        return {
+            id: `dzsrc:${hashOf(fileUrl(file.name))}`,
+            type: 'other',
+            name: typeof file.title === 'string' && file.title.trim() ? file.title.trim() : file.name.replace(/\.[^.]+$/, ''),
+            poster: thumb ? fileUrl(thumb.name) : tile,
+            year,
+            rating: null,
+            genres: [],
+            link: fileUrl(file.name),
+        };
+    });
+};
+
 const othersInJson = (root: unknown, base: string): SourceItem[] => {
+    const archive = archiveItems(root);
+    if (archive !== null) return archive;
     const found: SourceItem[] = [];
     const walk = (node: any, depth: number) => {
         if (!node || typeof node !== 'object' || depth > 30) return;
@@ -444,7 +479,10 @@ const tmdbKeyFromLink = (url: URL, value: string) => url.searchParams.get('api_k
 const othersByLink = new Map<string, SourceItem[]>();
 
 const loadLink = async (value: string, type: string): Promise<SourceItem[]> => {
-    const url = new URL(value);
+    let url = new URL(value);
+    // an archive.org page (archive.org/details/<id>): read its file list instead
+    const archivePage = /(^|\.)archive\.org$/i.test(url.hostname) ? url.pathname.match(/^\/(details|download)\/([^/]+)/) : null;
+    if (archivePage) url = new URL(`https://archive.org/metadata/${archivePage[2]}`);
     const body = await fetchAnyJson(url.toString());
     othersByLink.set(value, othersInJson(body, url.toString()));
     const direct = titlesInJson(body, kindOf(type));
