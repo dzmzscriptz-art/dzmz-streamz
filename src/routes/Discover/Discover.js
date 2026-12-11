@@ -66,29 +66,12 @@ const IMDB_GENRES = [
     'Romance', 'Sci-Fi', 'Short', 'Sport', 'Talk-Show', 'Thriller', 'War', 'Western'
 ];
 const IMDB_GENRE_LIST = /^imdb:(genre|interest)-(movie|series)-(.+)$/;
-let imdbInterestsPromise = null;
-const loadImdbInterests = () => {
-    if (imdbInterestsPromise === null) {
-        imdbInterestsPromise = fetch(`${window.location.origin}/dzmz/imdb-interests`)
-            .then((response) => (response.ok ? response.json() : []))
-            .then((items) => (Array.isArray(items) ? items.filter((item) => item && typeof item.id === 'string' && typeof item.name === 'string') : []))
-            .catch(() => []);
-        // try again next time if IMDb did not answer
-        imdbInterestsPromise.then((items) => {
-            if (items.length === 0) imdbInterestsPromise = null;
-        });
-    }
-    return imdbInterestsPromise;
-};
 
 // used when a catalog has no genre list of its own
 const DEFAULT_GENRES = [
     'Action', 'Adventure', 'Animation', 'Biography', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family',
-    'Fantasy', 'History', 'Horror', 'Mystery', 'Romance', 'Sci-Fi', 'Sport', 'Thriller', 'War', 'Western',
-    'Reality-TV', 'Adult'
+    'Fantasy', 'History', 'Horror', 'Mystery', 'Romance', 'Sci-Fi', 'Sport', 'Thriller', 'War', 'Western'
 ];
-// always offered as genre chips, even when the catalog's own genre list leaves them out
-const EXTRA_CHIP_GENRES = ['Reality-TV', 'Adult'];
 // while filtering on the client, prefetch this many screens ahead so
 // matches keep appearing without any button presses
 const FILTER_PREFETCH_SCREENS = 2.5;
@@ -152,12 +135,8 @@ const Discover = () => {
     }, [cinemeta, queryParams]);
     // the add-on's own genre filter, when the current catalog has one (a list of years does not count)
     const dzList = queryParams.get(LIST_PARAM) || '';
-    const serverGenreExtra = React.useMemo(() => {
-        // with a DZMZ list chosen, genres are always filtered by DZMZ
-        if (dzList) {
-            return null;
-        }
-
+    // the catalog's own genre list (also kept while an IMDb genre chip is showing its list)
+    const catalogGenreExtra = React.useMemo(() => {
         const extra = discover.selectable.extra.find(({ name }) => name === 'genre');
         if (!extra) {
             return null;
@@ -165,7 +144,31 @@ const Discover = () => {
 
         const values = extra.options.map(({ value }) => value).filter((value) => typeof value === 'string');
         return values.length > 0 && values.every((value) => /^\d{4}$/.test(value)) ? null : extra;
-    }, [discover.selectable, dzList]);
+    }, [discover.selectable]);
+    // with a DZMZ list chosen, genres are always filtered by DZMZ
+    const serverGenreExtra = dzList ? null : catalogGenreExtra;
+    // genres IMDb has that the catalog's genre row leaves out (Adult, Reality-TV, Film-Noir, ...):
+    // their chips show IMDb's list for that genre, most popular first
+    const imdbGenreMatch = dzList.match(IMDB_GENRE_LIST);
+    const imdbGenreActive = imdbGenreMatch !== null && imdbGenreMatch[1] === 'genre' ? imdbGenreMatch[3] : null;
+    const imdbType = type === 'series' ? 'series' : 'movie';
+    const setListParam = React.useCallback((value) => {
+        setQueryParams((params) => {
+            const next = new URLSearchParams(params);
+            if (value) next.set(LIST_PARAM, value); else next.delete(LIST_PARAM);
+            return next;
+        }, { replace: true });
+    }, [setQueryParams]);
+    React.useEffect(() => {
+        // switching between Movies and Series keeps the chosen IMDb genre
+        if (imdbGenreMatch && imdbGenreMatch[2] !== imdbType) setListParam(`imdb:${imdbGenreMatch[1]}-${imdbType}-${imdbGenreMatch[3]}`);
+    }, [imdbGenreMatch && imdbGenreMatch[0], imdbType, setListParam]);
+    const extraImdbChips = (have) => {
+        const known = new Set(have.map((genre) => String(genre).toLowerCase()));
+        return IMDB_GENRES
+            .filter((genre) => !known.has(genre.toLowerCase()))
+            .map((genre) => ({ key: `imdb:${genre}`, imdbGenre: genre, label: t(genre, { defaultValue: genre }), active: imdbGenreActive === genre }));
+    };
     // otherwise the genre is filtered here, on what has loaded
     const clientGenre = serverGenreExtra === null ? queryParams.get(YEAR_GENRE_PARAM) : null;
     const onYearRangeChange = React.useCallback((from, to) => {
@@ -204,36 +207,53 @@ const Discover = () => {
             return next;
         }, { replace: true });
     }, [setQueryParams]);
-    const clientGenreOptions = React.useMemo(() => {
-        const base = cinemeta !== null && cinemeta.genres.length > 0 ? cinemeta.genres : DEFAULT_GENRES;
-        const have = new Set(base.map((genre) => String(genre).toLowerCase()));
-        return [...base, ...EXTRA_CHIP_GENRES.filter((genre) => !have.has(genre.toLowerCase()))];
-    }, [cinemeta]);
+    const clientGenreOptions = cinemeta !== null && cinemeta.genres.length > 0 ? cinemeta.genres : DEFAULT_GENRES;
     // chips shown above the posters: Action, Comedy, Horror...
     const genreBar = React.useMemo(() => {
         if (discover.selected === null) {
             return null;
         }
 
-        if (serverGenreExtra !== null) {
-            const allOption = serverGenreExtra.options.find(({ value }) => value === null) ?? null;
-            const chips = serverGenreExtra.options
-                .filter(({ value }) => typeof value === 'string')
-                .map(({ value, selected, deepLinks }) => ({ key: value, label: t(value, { defaultValue: value }), active: selected, href: deepLinks.discover }));
+        const chipExtra = serverGenreExtra ?? (imdbGenreActive !== null ? catalogGenreExtra : null);
+        if (chipExtra !== null) {
+            const allOption = chipExtra.options.find(({ value }) => value === null) ?? null;
+            const values = chipExtra.options.filter(({ value }) => typeof value === 'string');
+            const chips = values.map(({ value, selected, deepLinks }) => ({ key: value, label: t(value, { defaultValue: value }), active: imdbGenreActive === null && selected, href: deepLinks.discover }));
+            // leaving an IMDb genre list: drop it from the address
+            const query = imdbGenreActive !== null ?
+                (() => {
+                    const params = new URLSearchParams(preservedQuery);
+                    params.delete(LIST_PARAM);
+                    return params.toString();
+                })()
+                :
+                preservedQuery;
             return {
-                chips: allOption !== null ? [{ key: '__all', label: t('ALL', { defaultValue: 'All' }), active: allOption.selected, href: allOption.deepLinks.discover }, ...chips] : chips,
-                onSelect: (chip) => navigate(`${toPath(chip.href)}${preservedQuery ? `${chip.href.includes('?') ? '&' : '?'}${preservedQuery}` : ''}`),
+                chips: [
+                    ...(allOption !== null ? [{ key: '__all', label: t('ALL', { defaultValue: 'All' }), active: imdbGenreActive === null && allOption.selected, href: allOption.deepLinks.discover }] : []),
+                    ...chips,
+                    ...extraImdbChips(values.map(({ value }) => value)),
+                ],
+                onSelect: (chip) => {
+                    if (chip.imdbGenre) return setListParam(`imdb:genre-${imdbType}-${chip.imdbGenre}`);
+                    navigate(`${toPath(chip.href)}${query ? `${chip.href.includes('?') ? '&' : '?'}${query}` : ''}`);
+                },
             };
         }
 
         return {
             chips: [
-                { key: '__all', label: t('ALL', { defaultValue: 'All' }), active: typeof clientGenre !== 'string' },
-                ...clientGenreOptions.map((genre) => ({ key: genre, label: t(genre, { defaultValue: genre }), active: clientGenre === genre }))
+                { key: '__all', label: t('ALL', { defaultValue: 'All' }), active: typeof clientGenre !== 'string' && imdbGenreActive === null },
+                ...clientGenreOptions.map((genre) => ({ key: genre, label: t(genre, { defaultValue: genre }), active: clientGenre === genre && imdbGenreActive === null })),
+                ...extraImdbChips(clientGenreOptions),
             ],
-            onSelect: (chip) => setClientGenre(chip.key === '__all' ? null : chip.key),
+            onSelect: (chip) => {
+                if (chip.imdbGenre) return setListParam(`imdb:genre-${imdbType}-${chip.imdbGenre}`);
+                if (imdbGenreActive !== null) setListParam('');
+                setClientGenre(chip.key === '__all' ? null : chip.key);
+            },
         };
-    }, [discover.selected, serverGenreExtra, clientGenre, clientGenreOptions, preservedQuery, navigate, setClientGenre, t]);
+    }, [discover.selected, serverGenreExtra, catalogGenreExtra, imdbGenreActive, imdbType, clientGenre, clientGenreOptions, preservedQuery, navigate, setClientGenre, setListParam, t]);
     const genreInput = React.useMemo(() => {
         if (serverGenreExtra !== null || discover.selected === null) {
             return null;
@@ -260,55 +280,6 @@ const Discover = () => {
             return next;
         }, { replace: true });
     }, [setQueryParams]);
-    // IMDb genre / sub-genre: a list straight from IMDb, most popular first
-    const imdbGenreMatch = dzList.match(IMDB_GENRE_LIST);
-    const imdbType = type === 'series' ? 'series' : 'movie';
-    const [imdbInterests, setImdbInterests] = React.useState([]);
-    React.useEffect(() => {
-        let alive = true;
-        loadImdbInterests().then((items) => {
-            if (alive) setImdbInterests(items);
-        });
-        return () => {
-            alive = false;
-        };
-    }, []);
-    // switching between Movies and Series keeps the chosen IMDb genre
-    React.useEffect(() => {
-        if (imdbGenreMatch && imdbGenreMatch[2] !== imdbType) {
-            setDzList(`imdb:${imdbGenreMatch[1]}-${imdbType}-${imdbGenreMatch[3]}`);
-        }
-    }, [imdbGenreMatch && imdbGenreMatch[0], imdbType, setDzList]);
-    const imdbGenreInput = React.useMemo(() => {
-        const value = imdbGenreMatch ? `${imdbGenreMatch[1]}:${imdbGenreMatch[3]}` : '';
-        const interestName = imdbGenreMatch && imdbGenreMatch[1] === 'interest' ?
-            (imdbInterests.find(({ id }) => id === imdbGenreMatch[3])?.name ?? 'IMDb sub-genre')
-            :
-            null;
-        const options = [
-            { value: '', label: 'Off', default: true },
-            ...IMDB_GENRES.map((genre) => ({ value: `genre:${genre}`, label: genre, default: false })),
-            ...(imdbInterests.length > 0 ? [{ value: '__sep', label: '── Sub-genres ──', default: false }] : []),
-            ...imdbInterests.map(({ id, name }) => ({ value: `interest:${id}`, label: name, default: false })),
-        ];
-        return {
-            id: 'year:imdbgenre',
-            label: 'IMDb genre',
-            active: imdbGenreMatch !== null,
-            options,
-            value,
-            title: imdbGenreMatch ? `IMDb: ${interestName ?? imdbGenreMatch[3]}` : () => 'IMDb genre',
-            onSelect: (next) => {
-                if (next === '__sep') return;
-                if (!next) {
-                    if (imdbGenreMatch) setDzList('');
-                    return;
-                }
-                const [kind, key] = [next.slice(0, next.indexOf(':')), next.slice(next.indexOf(':') + 1)];
-                setDzList(`imdb:${kind}-${imdbType}-${key}`);
-            },
-        };
-    }, [imdbGenreMatch && imdbGenreMatch[0], imdbInterests, imdbType, setDzList]);
     const listInput = React.useMemo(() => {
         const current = LIST_OPTIONS.find(({ value }) => value === dzList) ?? LIST_OPTIONS[0];
         const listActive = dzList !== '' && !IMDB_GENRE_LIST.test(dzList);
@@ -324,8 +295,8 @@ const Discover = () => {
     }, [dzList, setDzList]);
     // core-provided filters + our client-side year range
     const filterInputs = React.useMemo(() => {
-        return [...selectInputs, listInput, imdbGenreInput, yearFilter.fromInput, yearFilter.toInput, ...(genreInput !== null ? [genreInput] : [])];
-    }, [selectInputs, listInput, imdbGenreInput, yearFilter.fromInput, yearFilter.toInput, genreInput]);
+        return [...selectInputs, listInput, yearFilter.fromInput, yearFilter.toInput, ...(genreInput !== null ? [genreInput] : [])];
+    }, [selectInputs, listInput, yearFilter.fromInput, yearFilter.toInput, genreInput]);
     const [filtersOpen, openFilters, closeFilters] = useBinaryState(false);
     const selectedTypeOption = selectInputs[0].options.find(({ value }) => value === selectInputs[0].value);
     const selectedCatalogOption = selectInputs[1].options.find(({ value }) => value === selectInputs[1].value);
@@ -896,18 +867,6 @@ const Discover = () => {
                                         options={listInput.options}
                                         value={listInput.value}
                                         onSelect={listInput.onSelect}
-                                    />
-                                    :
-                                    null
-                            }
-                            {
-                                !isEpgLayout ?
-                                    <MultiselectMenu
-                                        className={classnames(styles['year-input'], styles['list-input'], { [styles['active']]: imdbGenreInput.active })}
-                                        title={imdbGenreInput.title}
-                                        options={imdbGenreInput.options}
-                                        value={imdbGenreInput.value}
-                                        onSelect={imdbGenreInput.onSelect}
                                     />
                                     :
                                     null
