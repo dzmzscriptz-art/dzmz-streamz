@@ -8,7 +8,7 @@ import { createLocalStore } from './localStore';
 // one thing you pasted: a key from a site the app knows (TMDB, Trakt) or any API link
 export type Source = {
     id: string,
-    kind: 'tmdb' | 'trakt' | 'link',
+    kind: 'tmdb' | 'trakt' | 'link' | 'data',
     value: string,
     name: string,
 };
@@ -70,7 +70,7 @@ export const sourceListOptions = (sources: Source[], type: string): { value: str
     const kind = kindOf(type);
     const options: { value: string, label: string }[] = [];
     sources.forEach((source) => {
-        if (source.kind === 'link') {
+        if (source.kind === 'link' || source.kind === 'data') {
             options.push({ value: `src:${source.id}:link`, label: source.name });
             return;
         }
@@ -247,6 +247,16 @@ const xmlToItems = (text: string) => {
             ...(imdb ? { imdb } : {}),
         };
     });
+};
+// pasted or file data: JSON, or an RSS/Atom/XML feed
+const parseText = (text: string) => {
+    const trimmed = text.trim().replace(/^\uFEFF/, '');
+    if (trimmed.startsWith('<')) return xmlToItems(trimmed);
+    try {
+        return JSON.parse(trimmed);
+    } catch {
+        throw new Error('this is not valid JSON or a feed');
+    }
 };
 const parseBody = async (response: Response) => {
     const text = await response.text();
@@ -482,8 +492,23 @@ const fillPostersFromTmdb = async (items: SourceItem[]) => {
     return items;
 };
 
+// pasted text / a file: read straight from what was saved
+const readData = (source: Source) => {
+    const body = parseText(source.value);
+    othersByLink.set(source.value, othersInJson(body, 'https://localhost/'));
+    return titlesInJson(body, 'movie');
+};
+
 const loadOne = (source: Source, list: string, type: string): Promise<SourceItem[]> => {
     if (source.kind === 'tmdb') return loadTmdb(source.value, list, type);
+    if (source.kind === 'data') {
+        return Promise.resolve().then(() => {
+            const kind = kindOf(type);
+            const items = readData(source);
+            const matching = items.filter((item) => item.type === kind);
+            return matching.length > 0 ? matching : items.map((item) => ({ ...item, type: kind }));
+        });
+    }
     if (source.kind === 'trakt') return loadTrakt(source.value, list, type);
     // a link: keep the movies on the Movies page and the shows on the Series page
     return loadLink(source.value, type).then((items) => {
@@ -499,8 +524,8 @@ export const loadSourceList = async (id: string, type: string): Promise<{ items:
     if (id === 'everything') {
         // "My sources": every movie, show and video from all your sources together
         const lists = await Promise.all(sources.map(async (source) => {
-            if (source.kind === 'link') {
-                const titles = await loadLink(source.value, type).catch(() => [] as SourceItem[]);
+            if (source.kind === 'link' || source.kind === 'data') {
+                const titles = await (source.kind === 'data' ? Promise.resolve().then(() => readData(source)) : loadLink(source.value, type)).catch(() => [] as SourceItem[]);
                 return [...titles, ...(othersByLink.get(source.value) ?? [])];
             }
             const [movies, shows] = await Promise.all([
@@ -521,7 +546,7 @@ export const loadSourceList = async (id: string, type: string): Promise<{ items:
     }
     if (id === 'all') {
         // a couple of lists from every source, mixed in turns, no duplicates
-        const picks: [Source, string][] = sources.flatMap((source): [Source, string][] => (source.kind === 'link' ? [[source, 'link']] : [[source, 'trending'], [source, 'popular']]));
+        const picks: [Source, string][] = sources.flatMap((source): [Source, string][] => (source.kind === 'link' || source.kind === 'data' ? [[source, 'link']] : [[source, 'trending'], [source, 'popular']]));
         const lists = await Promise.all(picks.map(([source, list]) => loadOne(source, list, type).catch(() => [] as SourceItem[])));
         const mixed: SourceItem[] = [];
         for (let index = 0; lists.some((list) => index < list.length); index++) {
@@ -557,6 +582,21 @@ export const addSource = async (pasted: string, chosenName: string): Promise<{ o
         store.set((current) => [...current, source]);
         return { ok: true, message };
     };
+    // pasted JSON / feed text, or the contents of a file
+    if (/^[\[{<]/.test(value.replace(/^\uFEFF/, ''))) {
+        if (value.length > 3 * 1024 * 1024) return { ok: false, message: 'That is too big to keep (over 3 MB). Use a smaller file or a link instead.' };
+        try {
+            const body = parseText(value);
+            const items = dedupe(titlesInJson(body, 'movie'));
+            const others = othersInJson(body, 'https://localhost/');
+            if (items.length === 0 && others.length === 0) return { ok: false, message: 'Read it, but found no movies, shows or videos in it.' };
+            const name = chosenName.trim() || 'My data';
+            const found = [items.length > 0 ? `${items.length} movies/shows` : null, others.length > 0 ? `${others.length} videos/other items` : null].filter(Boolean).join(' and ');
+            return add({ id, kind: 'data', value, name }, `Added "${name}" - ${found} found. See them in Discover > My sources.`);
+        } catch (error) {
+            return { ok: false, message: `Could not read it: ${error instanceof Error ? error.message : String(error)}` };
+        }
+    }
     if (/^https?:\/\//i.test(value)) {
         let url: URL;
         try {

@@ -3,6 +3,10 @@ import { addSource, removeSource, useSources } from 'stremio/common/titleSources
 import { Group, Row, RowButton } from '../components';
 import styles from './ProfilePicture.less';
 
+const describe = (kind: string, value: string) => (kind === 'data' ?
+    `Pasted data / file (${Math.max(1, Math.round(value.length / 1024))} KB)`
+    :
+    `${kind === 'tmdb' ? 'TMDB key' : kind === 'trakt' ? 'Trakt key' : 'API link'}: ${hide(value)}`);
 const hide = (value: string) => (/^https?:\/\//i.test(value) ? value.replace(/([?&](api_?key|key|token|client_id|apikey)=)[^&]+/gi, '$1•••') : `${value.slice(0, 4)}•••${value.slice(-3)}`);
 
 // Paste any API key or link to pull more movies and shows into Discover; remove it any time.
@@ -13,6 +17,27 @@ const TitleSources = () => {
     const [busy, setBusy] = React.useState(false);
     const [status, setStatus] = React.useState<string | null>(null);
 
+    const fileInput = React.useRef<HTMLInputElement>(null);
+    const addText = async (text: string, label: string) => {
+        setBusy(true);
+        setStatus('Checking...');
+        const result = await addSource(text, label);
+        setBusy(false);
+        setStatus(result.message);
+        if (result.ok) {
+            setPasted('');
+            setName('');
+        }
+    };
+    const onFile = (event: React.ChangeEvent<HTMLInputElement>) => {
+        const file = event.target.files?.[0];
+        event.target.value = '';
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => addText(String(reader.result ?? ''), name.trim() || file.name.replace(/\.[^.]+$/, ''));
+        reader.onerror = () => setStatus('Could not read that file.');
+        reader.readAsText(file);
+    };
     const add = async () => {
         if (busy || !pasted.trim()) return;
         setBusy(true);
@@ -39,14 +64,14 @@ const TitleSources = () => {
             <Row
                 rowId={'titleSourceAdd'}
                 label={'Add a source'}
-                description={status ?? 'TMDB and Trakt keys are recognised on their own. For any other site, paste its full API link (with your key in it) that returns movies or shows.'}
+                description={status ?? 'TMDB and Trakt keys are recognised on their own. For any other site, paste its full API link (with your key in it). You can also paste JSON/feed text straight in, or choose a .json / .xml / .rss file.'}
                 control={'wide'}
             >
                 <div className={styles['name-row']}>
                     <input
                         className={styles['name-input']}
                         value={pasted}
-                        placeholder={'Paste an API key or link'}
+                        placeholder={'Paste an API key, link or JSON'}
                         spellCheck={false}
                         autoComplete={'off'}
                         onChange={(event) => setPasted(event.target.value)}
@@ -62,6 +87,8 @@ const TitleSources = () => {
                         onKeyDown={stop}
                     />
                     <RowButton label={busy ? 'Checking...' : 'Add'} disabled={busy || !pasted.trim()} onClick={add} />
+                    <RowButton label={'Choose file'} disabled={busy} onClick={() => fileInput.current?.click()} />
+                    <input ref={fileInput} type={'file'} accept={'.json,.xml,.rss,.atom,.txt,application/json,text/xml'} style={{ display: 'none' }} onChange={onFile} />
                 </div>
             </Row>
             {sources.map((source) => (
@@ -69,7 +96,7 @@ const TitleSources = () => {
                     key={source.id}
                     rowId={`titleSource-${source.id}`}
                     label={source.name}
-                    description={`${source.kind === 'tmdb' ? 'TMDB key' : source.kind === 'trakt' ? 'Trakt key' : 'API link'}: ${hide(source.value)}`}
+                    description={describe(source.kind, source.value)}
                 >
                     <RowButton label={'Remove'} variant={'danger'} onClick={() => {
                         removeSource(source.id);
