@@ -5,16 +5,33 @@ import { createLocalStore } from './localStore';
 // Discover > List. Every title is matched by its IMDb id (that is what Stremio and the
 // stream add-ons use), so the same title from two places only shows once.
 
-export type SourceSettings = {
-    tmdb: string,
-    trakt: string,
-    tvmaze: boolean,
+// one thing you pasted: a key from a site the app knows (TMDB, Trakt) or any API link
+export type Source = {
+    id: string,
+    kind: 'tmdb' | 'trakt' | 'link',
+    value: string,
+    name: string,
 };
 
-const store = createLocalStore<SourceSettings>('dzmz-title-sources', { tmdb: '', trakt: '', tvmaze: false });
+const store = createLocalStore<Source[]>('dzmz-title-sources-v2', []);
+// keys saved by the first version of this screen
+(() => {
+    try {
+        if (localStorage.getItem('dzmz-title-sources-v2') !== null) return;
+        const old = JSON.parse(localStorage.getItem('dzmz-title-sources') ?? 'null');
+        if (!old || typeof old !== 'object') return;
+        const moved: Source[] = [];
+        if (typeof old.tmdb === 'string' && old.tmdb.trim()) moved.push({ id: 'tmdb-1', kind: 'tmdb', value: old.tmdb.trim(), name: 'TMDB' });
+        if (typeof old.trakt === 'string' && old.trakt.trim()) moved.push({ id: 'trakt-1', kind: 'trakt', value: old.trakt.trim(), name: 'Trakt' });
+        if (old.tvmaze === true) moved.push({ id: 'link-tvmaze', kind: 'link', value: 'https://api.tvmaze.com/schedule?country=US', name: 'TVMaze: airing today' });
+        if (moved.length > 0) localStorage.setItem('dzmz-title-sources-v2', JSON.stringify(moved));
+    } catch {
+        // nothing to move
+    }
+})();
 export const getSources = store.get;
 export const useSources = store.use;
-export const setSources = (patch: Partial<SourceSettings>) => store.set((current) => ({ ...current, ...patch }));
+export const removeSource = (id: string) => store.set((current) => current.filter((source) => source.id !== id));
 
 export type SourceItem = {
     id: string,
@@ -43,24 +60,23 @@ const TRAKT_LISTS: ListDef[] = [
     { id: 'anticipated', label: 'Most anticipated', types: ['movie', 'series'] },
     { id: 'boxoffice', label: 'Box office', types: ['movie'] },
 ];
-const TVMAZE_LISTS: ListDef[] = [
-    { id: 'today', label: 'Airing today (TV)', types: ['series'] },
-    { id: 'web', label: 'New on streaming today', types: ['series'] },
-];
 
 const kindOf = (type: string) => (type === 'series' ? 'series' : 'movie');
 
 // the lists to offer in Discover for this kind of title
-export const sourceListOptions = (settings: SourceSettings, type: string): { value: string, label: string }[] => {
+export const sourceListOptions = (sources: Source[], type: string): { value: string, label: string }[] => {
     const kind = kindOf(type);
     const options: { value: string, label: string }[] = [];
-    const add = (source: string, name: string, lists: ListDef[]) => lists
-        .filter((list) => list.types.includes(kind))
-        .forEach((list) => options.push({ value: `src:${source}:${list.id}`, label: `${name}: ${list.label}` }));
-    if (settings.tmdb.trim()) add('tmdb', 'TMDB', TMDB_LISTS);
-    if (settings.trakt.trim()) add('trakt', 'Trakt', TRAKT_LISTS);
-    if (settings.tvmaze) add('tvmaze', 'TVMaze', TVMAZE_LISTS);
-    if (options.length > 1) options.unshift({ value: 'src:all', label: 'All my sources (no duplicates)' });
+    sources.forEach((source) => {
+        if (source.kind === 'link') {
+            options.push({ value: `src:${source.id}:link`, label: source.name });
+            return;
+        }
+        (source.kind === 'tmdb' ? TMDB_LISTS : TRAKT_LISTS)
+            .filter((list) => list.types.includes(kind))
+            .forEach((list) => options.push({ value: `src:${source.id}:${list.id}`, label: `${source.name}: ${list.label}` }));
+    });
+    if (sources.length > 1) options.unshift({ value: 'src:all', label: 'All my sources (no duplicates)' });
     return options;
 };
 
@@ -204,27 +220,107 @@ const loadTrakt = async (clientId: string, list: string, type: string): Promise<
         .filter((item: SourceItem | null): item is SourceItem => item !== null);
 };
 
-// ---------------------------------------------------------------- TVMaze
+// ---------------------------------------------------------------- any API link
 
-const loadTvmaze = async (list: string, type: string): Promise<SourceItem[]> => {
-    if (kindOf(type) !== 'series') return [];
-    const body = await getJson(list === 'web' ? 'https://api.tvmaze.com/schedule/web' : 'https://api.tvmaze.com/schedule?country=US');
-    return (Array.isArray(body) ? body : [])
-        .map((entry: any): SourceItem | null => {
-            const show = entry?.show ?? entry?._embedded?.show;
-            const imdb = show?.externals?.imdb;
-            if (typeof imdb !== 'string' || !/^tt\d+$/.test(imdb)) return null;
+// some sites block apps from reading them directly: then the app's own server fetches it
+const fetchAnyJson = async (url: string) => {
+    try {
+        const response = await fetch(url);
+        if (response.ok) return await response.json();
+        if (response.status === 401 || response.status === 403) throw new Error(`the site refused it (${response.status}) - check the key in the link`);
+        throw new Error(`the site answered ${response.status}`);
+    } catch (error) {
+        if (error instanceof Error && /refused|answered/.test(error.message)) throw error;
+        const response = await fetch(`${window.location.origin}/dzmz/proxy?url=${encodeURIComponent(url)}`, { headers: { 'x-dzmz': '1' } });
+        if (!response.ok) throw new Error(`the site answered ${response.status}`);
+        return response.json();
+    }
+};
+
+const IMAGE_BASE_TMDB = 'https://image.tmdb.org/t/p/w342';
+const firstString = (...values: unknown[]) => values.find((value) => typeof value === 'string' && value.trim().length > 0) as string | undefined;
+const typeFrom = (value: unknown, fallback: string) => {
+    const text = typeof value === 'string' ? value.toLowerCase() : '';
+    if (/series|show|tv|episode/.test(text)) return 'series';
+    if (/movie|film|feature/.test(text)) return 'movie';
+    return fallback;
+};
+
+// finds every movie/show in any JSON: an object with an IMDb id, plus whatever title, poster,
+// year, rating and genres sit next to it (works for Stremio catalogs, TVMaze, OMDb, Trakt, ...)
+const titlesInJson = (root: unknown, fallbackType: string): SourceItem[] => {
+    const found: SourceItem[] = [];
+    const walk = (node: any, depth: number) => {
+        if (!node || typeof node !== 'object' || depth > 30) return;
+        if (Array.isArray(node)) {
+            node.forEach((child) => walk(child, depth + 1));
+            return;
+        }
+        const imdb = [node.imdb_id, node.imdbID, node.imdbId, node.imdb, node.ids?.imdb, node.externals?.imdb, node.external_ids?.imdb_id, node.id]
+            .find((value) => typeof value === 'string' && /^tt\d{5,10}$/.test(value));
+        if (imdb) {
+            const posterPath = firstString(node.poster_path);
+            const imagesPoster = Array.isArray(node.images?.poster) ? node.images.poster[0] : undefined;
+            const poster = firstString(node.poster, node.Poster, node.image?.original, node.image?.medium, typeof node.image === 'string' ? node.image : undefined, node.posterUrl, node.poster_url, node.cover, imagesPoster && (String(imagesPoster).startsWith('http') ? imagesPoster : `https://${imagesPoster}`))
+                ?? (posterPath ? `${IMAGE_BASE_TMDB}${posterPath}` : undefined);
+            const yearText = firstString(node.year != null ? String(node.year) : undefined, node.Year, node.releaseInfo, node.release_date, node.first_air_date, node.premiered, node.released);
+            const ratingValue = node.imdbRating ?? node.rating?.average ?? node.vote_average ?? (typeof node.rating === 'number' ? node.rating : undefined);
+            const genreSource = node.genres ?? node.genre ?? node.Genre;
+            found.push({
+                id: imdb,
+                type: typeFrom(node.type ?? node.Type ?? node.media_type ?? node.titleType, fallbackType),
+                name: firstString(node.name, node.title, node.Title, node.original_title, node.original_name) ?? null,
+                poster: poster && poster !== 'N/A' ? poster : null,
+                year: yearText && /\d{4}/.test(yearText) ? (yearText.match(/\d{4}/) as RegExpMatchArray)[0] : null,
+                rating: ratingValue != null && !Number.isNaN(Number(ratingValue)) && Number(ratingValue) > 0 ? Number(ratingValue).toFixed(1) : null,
+                genres: (typeof genreSource === 'string' ? genreSource.split(',') : Array.isArray(genreSource) ? genreSource : [])
+                    .map((genre: unknown) => (typeof genre === 'string' ? genre : (genre as any)?.name))
+                    .filter((genre: unknown): genre is string => typeof genre === 'string')
+                    .map((genre: string) => genre.trim()),
+            });
+        }
+        Object.values(node).forEach((child) => walk(child, depth + 1));
+    };
+    walk(root, 0);
+    return found;
+};
+
+// TMDB links (e.g. a /discover/movie?api_key=... link) list TMDB ids: look up their IMDb ids
+const tmdbKeyFromLink = (url: URL, value: string) => url.searchParams.get('api_key') ?? (value.match(/eyJ[\w-]+\.[\w-]+\.[\w-]+/)?.[0] ?? null);
+
+const loadLink = async (value: string, type: string): Promise<SourceItem[]> => {
+    const url = new URL(value);
+    const body = await fetchAnyJson(url.toString());
+    const direct = titlesInJson(body, kindOf(type));
+    if (direct.length > 0 || !/themoviedb\.org$/.test(url.hostname)) return direct;
+    const key = tmdbKeyFromLink(url, value);
+    const results: any[] = Array.isArray(body?.results) ? body.results : [];
+    if (!key || results.length === 0) return [];
+    const map = readImdbMap();
+    await runLimited(results.map((entry) => async () => {
+        const tv = entry.media_type === 'tv' || (!entry.title && entry.name);
+        const mapKey = `${tv ? 'tv' : 'movie'}:${entry.id}`;
+        if (map[mapKey] !== undefined) return;
+        const ids = await tmdbFetch(key, `/${tv ? 'tv' : 'movie'}/${entry.id}/external_ids`).catch(() => null);
+        map[mapKey] = ids && typeof ids.imdb_id === 'string' ? ids.imdb_id : '';
+    }), 8);
+    saveImdbMap();
+    return results
+        .map((entry): SourceItem | null => {
+            const tv = entry.media_type === 'tv' || (!entry.title && entry.name);
+            const imdb = map[`${tv ? 'tv' : 'movie'}:${entry.id}`];
+            if (!imdb) return null;
             return {
                 id: imdb,
-                type: 'series',
-                name: typeof show.name === 'string' ? show.name : null,
-                poster: show.image?.original || show.image?.medium || null,
-                year: yearOf(show.premiered),
-                rating: typeof show.rating?.average === 'number' ? show.rating.average.toFixed(1) : null,
-                genres: Array.isArray(show.genres) ? show.genres : [],
+                type: tv ? 'series' : 'movie',
+                name: entry.title || entry.name || null,
+                poster: entry.poster_path ? `${IMAGE_BASE_TMDB}${entry.poster_path}` : null,
+                year: yearOf(entry.release_date || entry.first_air_date),
+                rating: typeof entry.vote_average === 'number' && entry.vote_average > 0 ? entry.vote_average.toFixed(1) : null,
+                genres: Array.from(new Set((Array.isArray(entry.genre_ids) ? entry.genre_ids : []).flatMap((id: number) => TMDB_GENRES[id] ?? []))),
             };
         })
-        .filter((item: SourceItem | null): item is SourceItem => item !== null);
+        .filter((item): item is SourceItem => item !== null);
 };
 
 // ---------------------------------------------------------------- loading a list
@@ -234,23 +330,24 @@ const dedupe = (items: SourceItem[]) => {
     return items.filter((item) => !seen.has(item.id) && Boolean(seen.add(item.id)));
 };
 
-const loadOne = (settings: SourceSettings, source: string, list: string, type: string): Promise<SourceItem[]> => {
-    if (source === 'tmdb' && settings.tmdb.trim()) return loadTmdb(settings.tmdb.trim(), list, type);
-    if (source === 'trakt' && settings.trakt.trim()) return loadTrakt(settings.trakt.trim(), list, type);
-    if (source === 'tvmaze' && settings.tvmaze) return loadTvmaze(list, type);
-    return Promise.reject(new Error(`${source} is not added - add it in Settings > Title sources`));
+const loadOne = (source: Source, list: string, type: string): Promise<SourceItem[]> => {
+    if (source.kind === 'tmdb') return loadTmdb(source.value, list, type);
+    if (source.kind === 'trakt') return loadTrakt(source.value, list, type);
+    // a link: keep the movies on the Movies page and the shows on the Series page
+    return loadLink(source.value, type).then((items) => {
+        const kind = kindOf(type);
+        const matching = items.filter((item) => item.type === kind);
+        return matching.length > 0 ? matching : items.map((item) => ({ ...item, type: kind }));
+    });
 };
 
-// id: "tmdb:trending", "trakt:popular", "tvmaze:today" or "all"
+// id: "<source id>:<list>" or "all"
 export const loadSourceList = async (id: string, type: string): Promise<{ items: SourceItem[], source: string }> => {
-    const settings = getSources();
+    const sources = getSources();
     if (id === 'all') {
-        // trending + popular from every added source, mixed in turns, no duplicates
-        const picks: [string, string][] = [];
-        if (settings.tmdb.trim()) picks.push(['tmdb', 'trending'], ['tmdb', 'popular']);
-        if (settings.trakt.trim()) picks.push(['trakt', 'trending'], ['trakt', 'popular']);
-        if (settings.tvmaze && kindOf(type) === 'series') picks.push(['tvmaze', 'today'], ['tvmaze', 'web']);
-        const lists = await Promise.all(picks.map(([source, list]) => loadOne(settings, source, list, type).catch(() => [] as SourceItem[])));
+        // a couple of lists from every source, mixed in turns, no duplicates
+        const picks: [Source, string][] = sources.flatMap((source): [Source, string][] => (source.kind === 'link' ? [[source, 'link']] : [[source, 'trending'], [source, 'popular']]));
+        const lists = await Promise.all(picks.map(([source, list]) => loadOne(source, list, type).catch(() => [] as SourceItem[])));
         const mixed: SourceItem[] = [];
         for (let index = 0; lists.some((list) => index < list.length); index++) {
             lists.forEach((list) => {
@@ -261,18 +358,48 @@ export const loadSourceList = async (id: string, type: string): Promise<{ items:
         if (items.length === 0) throw new Error('none of your title sources answered');
         return { items, source: 'your title sources' };
     }
-    const [source, list] = id.split(':');
-    const items = dedupe(await loadOne(settings, source, list, type));
-    return { items, source: source === 'tmdb' ? 'TMDB' : source === 'trakt' ? 'Trakt' : 'TVMaze' };
+    const cut = id.lastIndexOf(':');
+    const source = sources.find((entry) => entry.id === id.slice(0, cut));
+    if (!source) throw new Error('this source was removed - pick another list');
+    const items = dedupe(await loadOne(source, id.slice(cut + 1), type));
+    if (items.length === 0) throw new Error(`${source.name} had no movies or shows for this page`);
+    return { items, source: source.name };
 };
 
-// a quick check when a key is saved: true, or the reason it failed
-export const testSource = async (source: 'tmdb' | 'trakt', key: string): Promise<true | string> => {
-    try {
-        if (source === 'tmdb') await tmdbFetch(key, '/configuration');
-        else await getJson('https://api.trakt.tv/movies/trending?limit=1', { 'Content-Type': 'application/json', 'trakt-api-version': '2', 'trakt-api-key': key });
-        return true;
-    } catch (error) {
-        return error instanceof Error ? error.message : String(error);
+// ---------------------------------------------------------------- adding something you pasted
+
+const testTmdb = (key: string) => tmdbFetch(key, '/configuration').then(() => true, () => false);
+const testTrakt = (key: string) => getJson('https://api.trakt.tv/movies/trending?limit=1', { 'Content-Type': 'application/json', 'trakt-api-version': '2', 'trakt-api-key': key }).then(() => true, () => false);
+
+// works out what was pasted, checks it works, and adds it. Returns a message for the screen.
+export const addSource = async (pasted: string, chosenName: string): Promise<{ ok: boolean, message: string }> => {
+    const value = pasted.trim();
+    if (!value) return { ok: false, message: 'Paste a key or a link first.' };
+    const sources = getSources();
+    if (sources.some((source) => source.value === value)) return { ok: false, message: 'That one is already added.' };
+    const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const add = (source: Source, message: string) => {
+        store.set((current) => [...current, source]);
+        return { ok: true, message };
+    };
+    if (/^https?:\/\//i.test(value)) {
+        let url: URL;
+        try {
+            url = new URL(value);
+        } catch {
+            return { ok: false, message: 'That link does not look right.' };
+        }
+        try {
+            const items = dedupe(await loadLink(value, 'movie'));
+            if (items.length === 0) return { ok: false, message: 'The link worked, but no movies or shows with IMDb ids were found in it.' };
+            const name = chosenName.trim() || url.hostname.replace(/^(www|api)\./, '');
+            return add({ id, kind: 'link', value, name }, `Added "${name}" - ${items.length} titles found. It is in Discover > List.`);
+        } catch (error) {
+            return { ok: false, message: `Could not read the link: ${error instanceof Error ? error.message : String(error)}` };
+        }
     }
+    if (/\s/.test(value)) return { ok: false, message: 'Keys have no spaces - check what you pasted.' };
+    if (await testTmdb(value)) return add({ id, kind: 'tmdb', value, name: chosenName.trim() || 'TMDB' }, 'Recognised as a TMDB key and added. Its lists are in Discover > List.');
+    if (await testTrakt(value)) return add({ id, kind: 'trakt', value, name: chosenName.trim() || 'Trakt' }, 'Recognised as a Trakt key and added. Its lists are in Discover > List.');
+    return { ok: false, message: 'This key was not recognised (TMDB and Trakt keys work on their own). For other sites, paste the full API link that returns movies or shows.' };
 };
