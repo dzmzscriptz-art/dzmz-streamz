@@ -146,6 +146,20 @@ const saveImdbMap = () => {
     }
 };
 
+// one TMDB id -> IMDb id; retried when TMDB says "slow down" (429). null = could not ask.
+const lookupImdb = async (key: string, tv: boolean, id: number): Promise<string> => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+            const ids = await tmdbFetch(key, `/${tv ? 'tv' : 'movie'}/${id}/external_ids`);
+            return ids && typeof ids.imdb_id === 'string' ? ids.imdb_id : '';
+        } catch (error) {
+            if (attempt === 2 || !(error instanceof Error && /429/.test(error.message))) throw error;
+            await new Promise((resolve) => setTimeout(resolve, 1200 * (attempt + 1)));
+        }
+    }
+    return '';
+};
+
 const TMDB_PATHS: Record<string, Record<string, string>> = {
     movie: { trending: '/trending/movie/week', popular: '/movie/popular', top: '/movie/top_rated', now: '/movie/now_playing', upcoming: '/movie/upcoming' },
     series: { trending: '/trending/tv/week', popular: '/tv/popular', top: '/tv/top_rated', now: '/tv/on_the_air', today: '/tv/airing_today' },
@@ -162,13 +176,20 @@ const loadTmdb = async (key: string, list: string, type: string): Promise<Source
     const results = pages.flatMap((page: any) => (page && Array.isArray(page.results) ? page.results : []));
     const map = readImdbMap();
     const tv = kind === 'series';
+    let lookupError = '';
     await runLimited(results.map((entry: any) => async () => {
         const mapKey = `${tv ? 'tv' : 'movie'}:${entry.id}`;
-        if (map[mapKey] !== undefined) return;
-        const ids = await tmdbFetch(key, `/${tv ? 'tv' : 'movie'}/${entry.id}/external_ids`).catch(() => null);
-        map[mapKey] = ids && typeof ids.imdb_id === 'string' ? ids.imdb_id : '';
-    }), 8);
+        if (map[mapKey]) return;
+        const imdb = await lookupImdb(key, tv, entry.id).catch((error) => {
+            lookupError = error instanceof Error ? error.message : String(error);
+            return null;
+        });
+        if (imdb !== null) map[mapKey] = imdb; // a real answer ('' = TMDB has no IMDb id for it)
+    }), 4);
     saveImdbMap();
+    if (results.length > 0 && !results.some((entry: any) => map[`${tv ? 'tv' : 'movie'}:${entry.id}`])) {
+        throw new Error(`TMDB sent ${results.length} titles but their IMDb ids could not be looked up${lookupError ? ` (${lookupError})` : ''}`);
+    }
     return results
         .map((entry: any): SourceItem | null => {
             const imdb = map[`${tv ? 'tv' : 'movie'}:${entry.id}`];
@@ -435,10 +456,10 @@ const loadLink = async (value: string, type: string): Promise<SourceItem[]> => {
     await runLimited(results.map((entry) => async () => {
         const tv = entry.media_type === 'tv' || (!entry.title && entry.name);
         const mapKey = `${tv ? 'tv' : 'movie'}:${entry.id}`;
-        if (map[mapKey] !== undefined) return;
-        const ids = await tmdbFetch(key, `/${tv ? 'tv' : 'movie'}/${entry.id}/external_ids`).catch(() => null);
-        map[mapKey] = ids && typeof ids.imdb_id === 'string' ? ids.imdb_id : '';
-    }), 8);
+        if (map[mapKey]) return;
+        const imdb = await lookupImdb(key, tv, entry.id).catch(() => null);
+        if (imdb !== null) map[mapKey] = imdb;
+    }), 4);
     saveImdbMap();
     return results
         .map((entry): SourceItem | null => {
@@ -555,6 +576,9 @@ export const loadSourceList = async (id: string, type: string): Promise<{ items:
                 loadOne(source, 'trending', 'movie').catch(why(source)),
                 loadOne(source, 'trending', 'series').catch(why(source)),
             ]);
+            if (movies.length + shows.length === 0 && !problems.some((problem) => problem.startsWith(`${source.name}:`))) {
+                problems.push(`${source.name}: answered, but with no titles that have IMDb ids`);
+            }
             return [...movies, ...shows];
         }));
         const mixed: SourceItem[] = [];
