@@ -52,7 +52,7 @@ const { useSources, sourceListOptions } = require('stremio/common/titleSources')
 const { usePlatform } = require('stremio/common/Platform');
 const MY_SOURCES_LIST = 'src:everything';
 const MY_SOURCES_OPTION = '__dzmz-my-sources';
-const DIRECT_VIDEO = /\.(mp4|webm|m4v|mov|m3u8)(\?|#|$)/i;
+const DIRECT_VIDEO = /\.(mp4|webm|m4v|mov|mkv|m3u8|mpd)(\?|#|$)/i;
 
 const SCROLL_TO_BOTTOM_THRESHOLD = 400;
 // whether the big details panel on the right is shown (off by default: more room for posters)
@@ -375,6 +375,8 @@ const Discover = () => {
     const platform = usePlatform();
     // direct video files play here; anything else opens in your browser
     const [sourceVideo, setSourceVideo] = React.useState(null);
+    const [sourceVideoError, setSourceVideoError] = React.useState(false);
+    React.useEffect(() => setSourceVideoError(false), [sourceVideo]);
     const openSourceLink = React.useCallback((link) => {
         if (typeof link !== 'string') return;
         if (DIRECT_VIDEO.test(link)) setSourceVideo(link);
@@ -1042,7 +1044,19 @@ const Discover = () => {
                         }}
                         tabIndex={-1}
                     >
-                        <video src={sourceVideo} controls autoPlay style={{ maxWidth: '90vw', maxHeight: '80vh', borderRadius: '0.8rem', background: '#000' }} />
+                        <video
+                            src={sourceVideo}
+                            controls
+                            autoPlay
+                            style={{ maxWidth: '90vw', maxHeight: '80vh', borderRadius: '0.8rem', background: '#000' }}
+                            onError={() => setSourceVideoError(true)}
+                        />
+                        {
+                            sourceVideoError ?
+                                <div style={{ color: '#fff', opacity: 0.85 }}>This video can't play inside the app - use "Open in browser".</div>
+                                :
+                                null
+                        }
                         <div style={{ display: 'flex', gap: '1rem' }}>
                             <Button className={styles['year-filter-button']} title={'Open in browser'} onClick={() => platform.openExternal(sourceVideo)}>Open in browser</Button>
                             <Button className={styles['year-filter-button']} title={'Close'} onClick={() => setSourceVideo(null)}>Close</Button>

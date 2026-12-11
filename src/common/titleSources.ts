@@ -345,7 +345,22 @@ const pick = (node: any, keys: string[]) => {
 };
 const OTHER_TITLE = ['title', 'name', 'Title', 'headline', 'caption'];
 const OTHER_IMAGE = ['thumb', 'thumbnail', 'thumbnail_url', 'thumbnailUrl', 'default_thumb', 'image', 'image_url', 'imageUrl', 'poster', 'cover', 'picture', 'preview', 'screenshot', 'thumbs.0', 'thumbnails.0', 'images.0'];
-const OTHER_LINK = ['url', 'link', 'webpage_url', 'video_url', 'videoUrl', 'embed', 'embed_url', 'embedUrl', 'file', 'stream', 'hls', 'm3u8', 'mp4', 'src', 'href', 'permalink'];
+const OTHER_LINK = ['video', 'video_url', 'videoUrl', 'url', 'link', 'webpage_url', 'video_url', 'videoUrl', 'embed', 'embed_url', 'embedUrl', 'file', 'stream', 'hls', 'm3u8', 'mp4', 'src', 'href', 'permalink'];
+// a direct video file anywhere in the item (also inside "sources", "files", "formats", ...)
+const VIDEO_FILE = /\.(mp4|webm|m4v|mov|mkv|m3u8|mpd)(\?|#|$)/i;
+const findVideoFile = (node: any, depth = 0): string | undefined => {
+    if (!node || typeof node !== 'object' || depth > 3) return undefined;
+    for (const value of Object.values(node)) {
+        if (typeof value === 'string' && VIDEO_FILE.test(value) && !/^data:/i.test(value)) return value;
+    }
+    for (const value of Object.values(node)) {
+        if (value && typeof value === 'object') {
+            const found = findVideoFile(value, depth + 1);
+            if (found) return found;
+        }
+    }
+    return undefined;
+};
 const isHttp = (value: string | undefined) => typeof value === 'string' && /^(https?:)?\/\//i.test(value);
 const absolute = (value: string, base: string) => {
     try {
@@ -370,7 +385,8 @@ const othersInJson = (root: unknown, base: string): SourceItem[] => {
         const hasImdb = [node.imdb_id, node.imdbID, node.imdb, node.ids?.imdb, node.externals?.imdb, node.id].some((value) => typeof value === 'string' && /^tt\d{5,10}$/.test(value));
         const title = pick(node, OTHER_TITLE);
         const image = pick(node, OTHER_IMAGE);
-        const link = pick(node, OTHER_LINK);
+        // the video file itself if there is one, otherwise the page
+        const link = findVideoFile(node) ?? pick(node, OTHER_LINK);
         const linkOk = isHttp(link) || (typeof link === 'string' && link.startsWith('/'));
         if (!hasImdb && title && title.length < 200 && (isHttp(image) || linkOk)) {
             const linkUrl = linkOk ? absolute(link as string, base) : undefined;
