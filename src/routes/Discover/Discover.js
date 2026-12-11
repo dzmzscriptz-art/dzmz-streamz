@@ -163,12 +163,22 @@ const Discover = () => {
         // switching between Movies and Series keeps the chosen IMDb genre
         if (imdbGenreMatch && imdbGenreMatch[2] !== imdbType) setListParam(`imdb:${imdbGenreMatch[1]}-${imdbType}-${imdbGenreMatch[3]}`);
     }, [imdbGenreMatch && imdbGenreMatch[0], imdbType, setListParam]);
+    // they filter what is shown, exactly like the other genre chips (and stay on)
     const extraImdbChips = (have) => {
         const known = new Set(have.map((genre) => String(genre).toLowerCase()));
         return IMDB_GENRES
             .filter((genre) => !known.has(genre.toLowerCase()))
-            .map((genre) => ({ key: `imdb:${genre}`, imdbGenre: genre, label: t(genre, { defaultValue: genre }), active: imdbGenreActive === genre }));
+            .map((genre) => ({ key: genre, extraGenre: true, label: t(genre, { defaultValue: genre }), active: clientGenre === genre }));
     };
+    // from the catalog's own genre row: browse Everything, filtered by that genre
+    const browseExtraGenre = React.useCallback((genre) => {
+        setQueryParams((params) => {
+            const next = new URLSearchParams(params);
+            next.set(LIST_PARAM, 'any');
+            next.set(YEAR_GENRE_PARAM, genre);
+            return next;
+        }, { replace: true });
+    }, [setQueryParams]);
     // otherwise the genre is filtered here, on what has loaded
     const clientGenre = serverGenreExtra === null ? queryParams.get(YEAR_GENRE_PARAM) : null;
     const onYearRangeChange = React.useCallback((from, to) => {
@@ -235,7 +245,7 @@ const Discover = () => {
                     ...extraImdbChips(values.map(({ value }) => value)),
                 ],
                 onSelect: (chip) => {
-                    if (chip.imdbGenre) return setListParam(`imdb:genre-${imdbType}-${chip.imdbGenre}`);
+                    if (chip.extraGenre) return browseExtraGenre(chip.key);
                     navigate(`${toPath(chip.href)}${query ? `${chip.href.includes('?') ? '&' : '?'}${query}` : ''}`);
                 },
             };
@@ -248,12 +258,11 @@ const Discover = () => {
                 ...extraImdbChips(clientGenreOptions),
             ],
             onSelect: (chip) => {
-                if (chip.imdbGenre) return setListParam(`imdb:genre-${imdbType}-${chip.imdbGenre}`);
                 if (imdbGenreActive !== null) setListParam('');
                 setClientGenre(chip.key === '__all' ? null : chip.key);
             },
         };
-    }, [discover.selected, serverGenreExtra, catalogGenreExtra, imdbGenreActive, imdbType, clientGenre, clientGenreOptions, preservedQuery, navigate, setClientGenre, setListParam, t]);
+    }, [discover.selected, serverGenreExtra, catalogGenreExtra, imdbGenreActive, browseExtraGenre, clientGenre, clientGenreOptions, preservedQuery, navigate, setClientGenre, setListParam, t]);
     const genreInput = React.useMemo(() => {
         if (serverGenreExtra !== null || discover.selected === null) {
             return null;

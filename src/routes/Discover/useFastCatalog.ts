@@ -113,7 +113,16 @@ const loadImdbList = async (id: string, type: string): Promise<{ items: any[], s
     return { items: items.map((meta) => ({ ...meta, type: meta.type || type })), source: 'Cinemeta backup' };
 };
 
-const buildStreams = ({ list, type, from, to, genre }: Options): Stream[] => {
+// genres Cinemeta's catalogs can filter by themselves; any other genre (Adult, Reality-TV,
+// Film-Noir, ...) is found by loading the plain lists and keeping the titles tagged with it
+const CINEMETA_GENRES = new Set([
+    'action', 'adventure', 'animation', 'biography', 'comedy', 'crime', 'documentary', 'drama', 'family',
+    'fantasy', 'history', 'horror', 'mystery', 'romance', 'sci-fi', 'sport', 'thriller', 'war', 'western',
+]);
+
+const buildStreams = ({ list, type, from, to, genre: wantedGenre }: Options): Stream[] => {
+    const tagOnly = Boolean(wantedGenre) && !CINEMETA_GENRES.has(String(wantedGenre).toLowerCase());
+    const genre = tagOnly ? null : wantedGenre;
     const genreExtra = genre ? [`genre=${encodeURIComponent(genre)}`] : [];
     const withSkip = (extras: string[], skip: number) => (skip > 0 ? [...extras, `skip=${skip}`] : extras);
     const catalogStream = (id: string, extras: string[]): Stream => ({
@@ -146,8 +155,10 @@ const buildStreams = ({ list, type, from, to, genre }: Options): Stream[] => {
             if (yearFilter) streams.push(...yearStreams());
             // a genre: the genre lists too (years checked afterwards)
             if (genre) streams.push(catalogStream('top', genreExtra), catalogStream('imdbRating', genreExtra));
+            // a genre Cinemeta can't filter: popular + featured + every year, checked one by one
+            if (tagOnly && !yearFilter) streams.push(catalogStream('top', []), catalogStream('imdbRating', []), ...yearStreams());
             // nothing chosen: popular + featured + the newest years
-            if (!yearFilter && !genre) streams.push(catalogStream('top', []), catalogStream('imdbRating', []), ...yearStreams().slice(0, 3));
+            else if (!yearFilter && !genre) streams.push(catalogStream('top', []), catalogStream('imdbRating', []), ...yearStreams().slice(0, 3));
             return streams;
         }
     }
