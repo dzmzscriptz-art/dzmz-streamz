@@ -539,14 +539,21 @@ export const loadSourceList = async (id: string, type: string): Promise<{ items:
     const sources = getSources();
     if (id === 'everything') {
         // "My sources": every movie, show and video from all your sources together
+        const problems: string[] = [];
+        const why = (source: Source) => (error: unknown) => {
+            problems.push(`${source.name}: ${error instanceof Error ? error.message : String(error)}`);
+            return [] as SourceItem[];
+        };
         const lists = await Promise.all(sources.map(async (source) => {
             if (source.kind === 'link' || source.kind === 'data') {
-                const titles = await (source.kind === 'data' ? Promise.resolve().then(() => readData(source)) : loadLink(source.value, type)).catch(() => [] as SourceItem[]);
-                return [...titles, ...(othersByLink.get(source.value) ?? [])];
+                const titles = await (source.kind === 'data' ? Promise.resolve().then(() => readData(source)) : loadLink(source.value, type)).catch(why(source));
+                const all = [...titles, ...(othersByLink.get(source.value) ?? [])];
+                if (all.length === 0 && !problems.some((problem) => problem.startsWith(`${source.name}:`))) problems.push(`${source.name}: no movies, shows or videos found in it`);
+                return all;
             }
             const [movies, shows] = await Promise.all([
-                loadOne(source, 'trending', 'movie').catch(() => [] as SourceItem[]),
-                loadOne(source, 'trending', 'series').catch(() => [] as SourceItem[]),
+                loadOne(source, 'trending', 'movie').catch(why(source)),
+                loadOne(source, 'trending', 'series').catch(why(source)),
             ]);
             return [...movies, ...shows];
         }));
@@ -557,7 +564,9 @@ export const loadSourceList = async (id: string, type: string): Promise<{ items:
             });
         }
         const items = await fillPostersFromTmdb(dedupe(mixed));
-        if (items.length === 0) throw new Error(sources.length === 0 ? 'Add a source in Settings > Title sources first.' : 'None of your sources answered.');
+        if (items.length === 0) {
+            throw new Error(sources.length === 0 ? 'Add a source in Settings > Title sources first.' : `Nothing came back from your sources - ${problems.join(' | ') || 'no reason given'}`);
+        }
         return { items, source: 'your sources' };
     }
     if (id === 'all') {
