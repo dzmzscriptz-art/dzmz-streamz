@@ -41,6 +41,7 @@ const toPreview = (meta: any, type: string): MetaPreview | null => {
         imdbRating: typeof meta.imdbRating === 'string' ? meta.imdbRating : (meta.rating ? String(meta.rating) : null),
         description: typeof meta.description === 'string' ? meta.description : null,
         genres: (Array.isArray(meta.genres) ? meta.genres : Array.isArray(meta.genre) ? meta.genre : []).filter((g: unknown) => typeof g === 'string'),
+        ...(typeof meta.link === 'string' ? { link: meta.link } : {}),
     };
 };
 
@@ -261,7 +262,7 @@ const useFastCatalog = (options: Options) => {
                     setItems(metas);
                     setHasMore(false);
                     // fill in missing posters/names from Cinemeta
-                    const missing = metas.filter((meta: MetaPreview) => !meta.poster || meta.name === meta.id).slice(0, 60);
+                    const missing = metas.filter((meta: MetaPreview) => /^tt\d+$/.test(meta.id) && (!meta.poster || meta.name === meta.id)).slice(0, 60);
                     const filled = await runLimited(missing.map((meta: MetaPreview) => async () => {
                         const response2 = await fetch(`${CINEMETA}/meta/${encodeURIComponent(meta.type)}/${encodeURIComponent(meta.id)}.json`).catch(() => null);
                         const data = response2 && response2.ok ? await response2.json().catch(() => null) : null;

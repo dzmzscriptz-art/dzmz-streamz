@@ -41,6 +41,8 @@ export type SourceItem = {
     year: string | null,
     rating: string | null,
     genres: string[],
+    // items without an IMDb id (videos, clips, ...): what opens when clicked
+    link?: string,
 };
 
 type ListDef = { id: string, label: string, types: string[] };
@@ -222,18 +224,53 @@ const loadTrakt = async (clientId: string, list: string, type: string): Promise<
 
 // ---------------------------------------------------------------- any API link
 
+// RSS / Atom / XML feeds: turned into plain objects (title, link, picture, date) so they are
+// read the same way as JSON
+const xmlToItems = (text: string) => {
+    const doc = new DOMParser().parseFromString(text, 'application/xml');
+    if (doc.querySelector('parsererror')) throw new Error('the link did not return JSON or a feed');
+    const entries = Array.from(doc.querySelectorAll('item, entry'));
+    const textOf = (element: Element, selector: string) => element.getElementsByTagName(selector)[0]?.textContent?.trim() || undefined;
+    const attrOf = (element: Element, tag: string, attr: string) => (element.getElementsByTagName(tag)[0]?.getAttribute(attr) || undefined);
+    return entries.map((entry) => {
+        const imdb = (entry.textContent || '').match(/tt\d{7,9}/)?.[0];
+        const enclosure = entry.getElementsByTagName('enclosure')[0];
+        const enclosureUrl = enclosure?.getAttribute('url') || undefined;
+        const enclosureType = enclosure?.getAttribute('type') || '';
+        const description = textOf(entry, 'description') || textOf(entry, 'summary') || textOf(entry, 'content') || '';
+        const imageInText = description.match(/<img[^>]+src=["']([^"']+)["']/i)?.[1];
+        return {
+            title: textOf(entry, 'title'),
+            url: textOf(entry, 'link') || attrOf(entry, 'link', 'href') || (enclosureType.startsWith('video') ? enclosureUrl : undefined),
+            thumbnail: attrOf(entry, 'media:thumbnail', 'url') || attrOf(entry, 'media:content', 'url') || attrOf(entry, 'itunes:image', 'href') || (enclosureType.startsWith('image') ? enclosureUrl : undefined) || imageInText,
+            date: textOf(entry, 'pubDate') || textOf(entry, 'published') || textOf(entry, 'updated'),
+            ...(imdb ? { imdb } : {}),
+        };
+    });
+};
+const parseBody = async (response: Response) => {
+    const text = await response.text();
+    const trimmed = text.trim();
+    if (trimmed.startsWith('<')) return xmlToItems(trimmed);
+    try {
+        return JSON.parse(trimmed);
+    } catch {
+        throw new Error('the link did not return JSON or a feed');
+    }
+};
+
 // some sites block apps from reading them directly: then the app's own server fetches it
 const fetchAnyJson = async (url: string) => {
     try {
         const response = await fetch(url);
-        if (response.ok) return await response.json();
+        if (response.ok) return await parseBody(response);
         if (response.status === 401 || response.status === 403) throw new Error(`the site refused it (${response.status}) - check the key in the link`);
         throw new Error(`the site answered ${response.status}`);
     } catch (error) {
-        if (error instanceof Error && /refused|answered/.test(error.message)) throw error;
+        if (error instanceof Error && /refused|answered|did not return/.test(error.message)) throw error;
         const response = await fetch(`${window.location.origin}/dzmz/proxy?url=${encodeURIComponent(url)}`, { headers: { 'x-dzmz': '1' } });
         if (!response.ok) throw new Error(`the site answered ${response.status}`);
-        return response.json();
+        return parseBody(response);
     }
 };
 
@@ -285,12 +322,84 @@ const titlesInJson = (root: unknown, fallbackType: string): SourceItem[] => {
     return found;
 };
 
+// everything else in the JSON that looks like a video/item: a title plus a picture or a link
+// (no IMDb id, so Stremio cannot find streams for it - clicking opens its own link)
+const pick = (node: any, keys: string[]) => {
+    for (const key of keys) {
+        const value = key.split('.').reduce((obj, part) => (obj == null ? undefined : (/^\d+$/.test(part) ? obj[Number(part)] : obj[part])), node);
+        if (typeof value === 'string' && value.trim()) return value.trim();
+        if (value && typeof value === 'object' && typeof value.src === 'string') return value.src;
+        if (value && typeof value === 'object' && typeof value.url === 'string') return value.url;
+    }
+    return undefined;
+};
+const OTHER_TITLE = ['title', 'name', 'Title', 'headline', 'caption'];
+const OTHER_IMAGE = ['thumb', 'thumbnail', 'thumbnail_url', 'thumbnailUrl', 'default_thumb', 'image', 'image_url', 'imageUrl', 'poster', 'cover', 'picture', 'preview', 'screenshot', 'thumbs.0', 'thumbnails.0', 'images.0'];
+const OTHER_LINK = ['url', 'link', 'webpage_url', 'video_url', 'videoUrl', 'embed', 'embed_url', 'embedUrl', 'file', 'stream', 'hls', 'm3u8', 'mp4', 'src', 'href', 'permalink'];
+const isHttp = (value: string | undefined) => typeof value === 'string' && /^(https?:)?\/\//i.test(value);
+const absolute = (value: string, base: string) => {
+    try {
+        return new URL(value, base).toString();
+    } catch {
+        return value;
+    }
+};
+const hashOf = (text: string) => {
+    let hash = 0;
+    for (let index = 0; index < text.length; index++) hash = (Math.imul(31, hash) + text.charCodeAt(index)) | 0;
+    return (hash >>> 0).toString(36);
+};
+const othersInJson = (root: unknown, base: string): SourceItem[] => {
+    const found: SourceItem[] = [];
+    const walk = (node: any, depth: number) => {
+        if (!node || typeof node !== 'object' || depth > 30) return;
+        if (Array.isArray(node)) {
+            node.forEach((child) => walk(child, depth + 1));
+            return;
+        }
+        const hasImdb = [node.imdb_id, node.imdbID, node.imdb, node.ids?.imdb, node.externals?.imdb, node.id].some((value) => typeof value === 'string' && /^tt\d{5,10}$/.test(value));
+        const title = pick(node, OTHER_TITLE);
+        const image = pick(node, OTHER_IMAGE);
+        const link = pick(node, OTHER_LINK);
+        const linkOk = isHttp(link) || (typeof link === 'string' && link.startsWith('/'));
+        if (!hasImdb && title && title.length < 200 && (isHttp(image) || linkOk)) {
+            const linkUrl = linkOk ? absolute(link as string, base) : undefined;
+            const imageUrl = isHttp(image) ? absolute(image as string, base) : null;
+            found.push({
+                id: `dzsrc:${hashOf(`${linkUrl ?? ''}|${imageUrl ?? ''}|${title}`)}`,
+                type: 'other',
+                name: title,
+                poster: imageUrl,
+                year: (() => {
+                    const date = firstString(node.year != null ? String(node.year) : undefined, node.date, node.published, node.publish_date, node.upload_date, node.created_at, node.added);
+                    const match = date ? date.match(/(19|20)\d{2}/) : null;
+                    return match ? match[0] : null;
+                })(),
+                rating: null,
+                genres: (Array.isArray(node.tags) ? node.tags : Array.isArray(node.categories) ? node.categories : [])
+                    .map((tag: any) => (typeof tag === 'string' ? tag : tag?.name ?? tag?.tag))
+                    .filter((tag: unknown): tag is string => typeof tag === 'string')
+                    .slice(0, 8),
+                link: linkUrl ?? imageUrl ?? undefined,
+            });
+            return; // its children belong to this item
+        }
+        Object.values(node).forEach((child) => walk(child, depth + 1));
+    };
+    walk(root, 0);
+    return found;
+};
+
 // TMDB links (e.g. a /discover/movie?api_key=... link) list TMDB ids: look up their IMDb ids
 const tmdbKeyFromLink = (url: URL, value: string) => url.searchParams.get('api_key') ?? (value.match(/eyJ[\w-]+\.[\w-]+\.[\w-]+/)?.[0] ?? null);
+
+// the videos/items without IMDb ids found in each link the last time it was read
+const othersByLink = new Map<string, SourceItem[]>();
 
 const loadLink = async (value: string, type: string): Promise<SourceItem[]> => {
     const url = new URL(value);
     const body = await fetchAnyJson(url.toString());
+    othersByLink.set(value, othersInJson(body, url.toString()));
     const direct = titlesInJson(body, kindOf(type));
     if (direct.length > 0 || !/themoviedb\.org$/.test(url.hostname)) return direct;
     const key = tmdbKeyFromLink(url, value);
@@ -347,7 +456,7 @@ const dedupe = (items: SourceItem[]) => {
 const POSTER_CACHE_KEY = 'dzmz-tmdb-posters';
 const fillPostersFromTmdb = async (items: SourceItem[]) => {
     const tmdb = getSources().find((source) => source.kind === 'tmdb');
-    const missing = items.filter((item) => !item.poster).slice(0, 60);
+    const missing = items.filter((item) => !item.poster && /^tt\d+$/.test(item.id)).slice(0, 60);
     if (!tmdb || missing.length === 0) return items;
     let cache: Record<string, string> = {};
     try {
@@ -387,6 +496,29 @@ const loadOne = (source: Source, list: string, type: string): Promise<SourceItem
 // id: "<source id>:<list>" or "all"
 export const loadSourceList = async (id: string, type: string): Promise<{ items: SourceItem[], source: string }> => {
     const sources = getSources();
+    if (id === 'everything') {
+        // "My sources": every movie, show and video from all your sources together
+        const lists = await Promise.all(sources.map(async (source) => {
+            if (source.kind === 'link') {
+                const titles = await loadLink(source.value, type).catch(() => [] as SourceItem[]);
+                return [...titles, ...(othersByLink.get(source.value) ?? [])];
+            }
+            const [movies, shows] = await Promise.all([
+                loadOne(source, 'trending', 'movie').catch(() => [] as SourceItem[]),
+                loadOne(source, 'trending', 'series').catch(() => [] as SourceItem[]),
+            ]);
+            return [...movies, ...shows];
+        }));
+        const mixed: SourceItem[] = [];
+        for (let index = 0; lists.some((list) => index < list.length); index++) {
+            lists.forEach((list) => {
+                if (index < list.length) mixed.push(list[index]);
+            });
+        }
+        const items = await fillPostersFromTmdb(dedupe(mixed));
+        if (items.length === 0) throw new Error(sources.length === 0 ? 'Add a source in Settings > Title sources first.' : 'None of your sources answered.');
+        return { items, source: 'your sources' };
+    }
     if (id === 'all') {
         // a couple of lists from every source, mixed in turns, no duplicates
         const picks: [Source, string][] = sources.flatMap((source): [Source, string][] => (source.kind === 'link' ? [[source, 'link']] : [[source, 'trending'], [source, 'popular']]));
@@ -434,9 +566,11 @@ export const addSource = async (pasted: string, chosenName: string): Promise<{ o
         }
         try {
             const items = dedupe(await loadLink(value, 'movie'));
-            if (items.length === 0) return { ok: false, message: 'The link worked, but no movies or shows with IMDb ids were found in it.' };
+            const others = othersByLink.get(value) ?? [];
+            if (items.length === 0 && others.length === 0) return { ok: false, message: 'The link worked, but no movies, shows or videos were found in it.' };
             const name = chosenName.trim() || url.hostname.replace(/^(www|api)\./, '');
-            return add({ id, kind: 'link', value, name }, `Added "${name}" - ${items.length} titles found. It is in Discover > List.`);
+            const found = [items.length > 0 ? `${items.length} movies/shows` : null, others.length > 0 ? `${others.length} videos/other items` : null].filter(Boolean).join(' and ');
+            return add({ id, kind: 'link', value, name }, `Added "${name}" - ${found} found. See them in Discover > My sources.`);
         } catch (error) {
             return { ok: false, message: `Could not read the link: ${error instanceof Error ? error.message : String(error)}` };
         }
