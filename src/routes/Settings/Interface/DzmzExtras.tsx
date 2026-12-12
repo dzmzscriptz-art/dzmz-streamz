@@ -76,6 +76,18 @@ const DzmzExtras = () => {
             >
                 <Toggle aria-label={'Suggest a movie at the end credits'} checked={extras.creditsRec !== false} onClick={() => setExtras({ creditsRec: extras.creditsRec === false })} />
             </Row>
+            {
+                extras.creditsRec !== false ?
+                    <Row
+                        rowId={'extrasCreditsDetect'}
+                        label={'Find exactly where the credits start'}
+                        description={'From halfway through a movie, the app looks at the picture and the subtitles in the background to find the exact start of the end credits, and remembers it. Off: the suggestion comes up in the last few minutes instead.'}
+                    >
+                        <Toggle aria-label={'Find exactly where the credits start'} checked={extras.creditsDetect !== false} onClick={() => setExtras({ creditsDetect: extras.creditsDetect === false })} />
+                    </Row>
+                    :
+                    null
+            }
             <Row
                 rowId={'extrasCapture'}
                 label={'Screenshot and GIF maker'}

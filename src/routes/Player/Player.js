@@ -825,7 +825,7 @@ const Player = () => {
     const creditsDetectStarted = React.useRef(null);
     const pastHalf = video.state.time !== null && video.state.duration !== null && video.state.time >= video.state.duration * 0.5;
     React.useEffect(() => {
-        if (creditsMovie === null || video.state.duration === null || video.state.duration < 40 * 60 * 1000 || extras.creditsRec === false) return;
+        if (creditsMovie === null || video.state.duration === null || video.state.duration < 40 * 60 * 1000 || extras.creditsRec === false || extras.creditsDetect === false) return;
         if (!pastHalf || movieCredits !== null || detectedCredits !== null || creditsDetectStarted.current === creditsDetectKey) return;
         creditsDetectStarted.current = creditsDetectKey;
         const stream = video.state.stream ?? player.selected?.stream ?? null;
@@ -841,10 +841,10 @@ const Player = () => {
             rememberCredits(movieId, duration, start);
             setDetectedCredits(start);
         });
-    }, [creditsDetectKey, pastHalf, movieCredits, detectedCredits, extras.creditsRec]);
+    }, [creditsDetectKey, pastHalf, movieCredits, detectedCredits, extras.creditsRec, extras.creditsDetect]);
     // credits database first, then what was found, then a guess: the last 4% (3 to 5 minutes)
     const creditsAt = creditsMovie !== null && video.state.duration !== null && video.state.duration > 40 * 60 * 1000 ?
-        (movieCredits ?? detectedCredits ?? (outro !== null ? outro : video.state.duration - Math.min(5 * 60000, Math.max(3 * 60000, video.state.duration * 0.04))))
+        (movieCredits ?? (extras.creditsDetect !== false ? detectedCredits : null) ?? (outro !== null ? outro : video.state.duration - Math.min(5 * 60000, Math.max(3 * 60000, video.state.duration * 0.04))))
         : null;
     const [creditsDismissedFor, setCreditsDismissedFor] = React.useState(null);
     const creditsKey = creditsMovie !== null ? `${creditsMovie.id}|${video.state.stream?.url ?? video.state.stream?.infoHash ?? ''}` : null;
