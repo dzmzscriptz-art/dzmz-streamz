@@ -43,13 +43,23 @@ const toPreview = (meta: any, type: string): MetaPreview | null => {
     };
 };
 
-const fetchPage = async (url: string, type: string): Promise<MetaPreview[]> => {
-    const response = await fetch(url);
-    if (!response.ok) return [];
-    const body = await response.json();
-    return (Array.isArray(body?.metas) ? body.metas : [])
-        .map((meta: any) => toPreview(meta, type))
-        .filter((meta: MetaPreview | null): meta is MetaPreview => meta !== null);
+// one page; tries again on a hiccup. null = could not load it (try again later), [] = really empty
+const fetchPage = async (url: string, type: string): Promise<MetaPreview[] | null> => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+        if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, attempt * 800));
+        try {
+            const response = await fetch(url);
+            if (response.status === 404) return [];
+            if (!response.ok) continue;
+            const body = await response.json();
+            return (Array.isArray(body?.metas) ? body.metas : [])
+                .map((meta: any) => toPreview(meta, type))
+                .filter((meta: MetaPreview | null): meta is MetaPreview => meta !== null);
+        } catch {
+            // network hiccup: try again
+        }
+    }
+    return null;
 };
 
 const runLimited = async <T>(tasks: (() => Promise<T>)[], limit: number): Promise<T[]> => {
@@ -187,19 +197,30 @@ const useFastCatalog = (options: Options) => {
         const current = state.current;
         const open = current.streams.filter((stream) => !stream.done);
         if (open.length === 0) return 0;
-        const tasks: (() => Promise<{ stream: Stream, page: number, metas: MetaPreview[] }>)[] = [];
+        const tasks: (() => Promise<{ stream: Stream, page: number, metas: MetaPreview[] | null }>)[] = [];
         open.forEach((stream) => {
             for (let page = 0; page < pagesPerStream; page++) {
                 const skip = stream.skip + page * PAGE_SIZE;
-                tasks.push(() => fetchPage(stream.url(skip), type).catch(() => []).then((metas) => ({ stream, page, metas })));
+                tasks.push(() => fetchPage(stream.url(skip), type).catch(() => null).then((metas) => ({ stream, page, metas })));
             }
         });
-        const results = await runLimited(tasks, PARALLEL);
+        const loaded = await runLimited(tasks, PARALLEL);
         if (state.current.key !== roundKey) return 0;
+        // pages after one that failed are dropped for now: the failed one is asked for again next time
+        const results: { stream: Stream, page: number, metas: MetaPreview[] }[] = [];
         open.forEach((stream) => {
-            const pages = results.filter((result) => result.stream === stream).sort((a, b) => a.page - b.page);
-            stream.skip += pagesPerStream * PAGE_SIZE;
-            if (pages.some((result) => result.metas.length < PAGE_SIZE)) stream.done = true;
+            const pages = loaded.filter((result) => result.stream === stream).sort((a, b) => a.page - b.page);
+            let goodPages = 0;
+            for (const result of pages) {
+                if (result.metas === null) break;
+                results.push({ stream, page: result.page, metas: result.metas });
+                goodPages++;
+                if (result.metas.length < PAGE_SIZE) {
+                    stream.done = true;
+                    break;
+                }
+            }
+            stream.skip += goodPages * PAGE_SIZE;
         });
         const mixed: MetaPreview[] = [];
         const columns = results.sort((a, b) => a.page - b.page).map((result) => result.metas);
