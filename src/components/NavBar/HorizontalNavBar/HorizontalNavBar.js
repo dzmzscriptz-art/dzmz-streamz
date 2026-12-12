@@ -9,6 +9,7 @@ const { Button } = require('stremio/components');
 const { default: Avatar } = require('stremio/components/Avatar');
 const { default: BrandLogo } = require('stremio/components/BrandLogo');
 const { default: NotificationsInbox } = require('stremio/components/NotificationsInbox');
+const { default: Releases } = require('stremio/components/Releases');
 const { useFullscreen } = require('stremio/common/Fullscreen');
 const { useHorizontalNavGamepadNavigation } = require('stremio/services/GamepadNavigation');
 const SearchBar = require('./SearchBar');
@@ -63,6 +64,12 @@ const HorizontalNavBar = React.memo(({ className, route, query, title, backButto
                 {
                     navMenu ?
                         <NotificationsInbox />
+                        :
+                        null
+                }
+                {
+                    navMenu ?
+                        <Releases />
                         :
                         null
                 }
