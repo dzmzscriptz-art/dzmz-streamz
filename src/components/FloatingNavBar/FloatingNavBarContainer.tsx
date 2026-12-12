@@ -12,7 +12,7 @@ const TABS = [
     { id: 'library', label: 'Library', icon: 'library', to: '/library' },
     { id: 'favorites', label: 'Favorites', icon: 'star', to: '/favorites' },
     { id: 'wheel', label: 'Wheel', icon: 'rotate', iconOutline: 'rotate', to: '/wheel' },
-    { id: 'party', label: 'Watch Party', icon: 'tv', to: '/party' },
+    { id: 'party', label: 'Party', icon: 'tv', to: '/party' },
     { id: 'vault', label: 'Vault', icon: 'lock', iconOutline: 'lock', to: '/vault' },
     { id: 'stats', label: 'Stats', icon: 'speed', iconOutline: 'speed', to: '/stats' },
     { id: 'addons', label: 'ADDONS', icon: 'addons', to: '/addons' },
