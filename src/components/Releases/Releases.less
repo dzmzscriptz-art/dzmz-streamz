@@ -215,6 +215,16 @@
                         left: 0.35rem;
                     }
 
+                    .reminded {
+                        position: absolute;
+                        top: 0.3rem;
+                        right: 0.3rem;
+                        padding: 0.1rem 0.25rem;
+                        border-radius: 0.4rem;
+                        font-size: 0.8rem;
+                        background: rgba(0, 0, 0, 0.7);
+                    }
+
                     .countdown {
                         right: 0.35rem;
                         bottom: 0.35rem;
@@ -268,6 +278,32 @@
         }
     }
 
+    .tip {
+        flex: none;
+        padding: 0.4rem 1.1rem 0 1.1rem;
+        font-size: 0.75rem;
+        opacity: 0.65;
+    }
+
+    .toast {
+        position: absolute;
+        left: 50%;
+        bottom: 2.6rem;
+        transform: translateX(-50%);
+        max-width: 90%;
+        padding: 0.5rem 1rem;
+        border-radius: 2rem;
+        font-size: 0.85rem;
+        font-weight: 700;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        color: var(--accent-foreground-color);
+        background: var(--accent-background-color);
+        box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.4);
+        animation: releases-in 0.15s ease-out;
+    }
+
     .footer {
         flex: none;
         padding: 0.5rem 1.1rem 0.7rem 1.1rem;
@@ -279,4 +315,45 @@
 @keyframes releases-in {
     from { opacity: 0; transform: translateY(-0.4rem); }
     to { opacity: 1; transform: none; }
+}
+
+.menu {
+    position: fixed;
+    z-index: 100002;
+    min-width: 15rem;
+    max-width: 16rem;
+    padding: 0.4rem;
+    border-radius: 0.8rem;
+    color: var(--foreground-color-primary);
+    background-color: var(--modal-background-color);
+    box-shadow: 0 0.8rem 2rem rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    animation: releases-in 0.12s ease-out;
+
+    .menu-title {
+        padding: 0.35rem 0.6rem 0.45rem 0.6rem;
+        font-size: 0.8rem;
+        font-weight: 800;
+        opacity: 0.7;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    button {
+        display: block;
+        width: 100%;
+        padding: 0.55rem 0.6rem;
+        border: none;
+        border-radius: 0.5rem;
+        font: inherit;
+        font-size: 0.9rem;
+        text-align: left;
+        cursor: pointer;
+        color: inherit;
+        background: none;
+
+        &:hover {
+            background: rgba(255, 255, 255, 0.08);
+        }
+    }
 }

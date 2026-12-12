@@ -4,6 +4,7 @@ import classNames from 'classnames';
 import { useNavigate } from 'react-router';
 import { usePlatform } from 'stremio/common/Platform';
 import { countdown, loadSoonMovies, loadSoonShows, loadTheaters, openedLabel, releaseLabel, type Release } from 'stremio/common/releases';
+import { addReminder, hasReminder, removeReminder, useReminders } from 'stremio/common/releaseReminders';
 import styles from './Releases.less';
 
 type Tab = 'theaters' | 'soon';
@@ -24,6 +25,28 @@ const Releases = () => {
     const buttonRef = useRef<HTMLButtonElement>(null);
     const panelRef = useRef<HTMLDivElement>(null);
     const [position, setPosition] = useState({ top: 64, right: 16 });
+    const reminders = useReminders();
+    // right-click menu on a Coming soon title
+    const [menu, setMenu] = useState<{ x: number, y: number, item: Release } | null>(null);
+    const [toast, setToast] = useState<string | null>(null);
+    useEffect(() => {
+        if (!toast) return undefined;
+        const timer = window.setTimeout(() => setToast(null), 2200);
+        return () => window.clearTimeout(timer);
+    }, [toast]);
+    useEffect(() => {
+        if (!open) setMenu(null);
+    }, [open]);
+    const toggleReminder = (item: Release) => {
+        if (hasReminder(reminders, item.id)) {
+            removeReminder(item.id);
+            setToast(`Won't notify you about ${item.name}`);
+        } else {
+            addReminder(item);
+            setToast(`🔔 We'll notify you when ${item.name} is out`);
+        }
+        setMenu(null);
+    };
 
     useLayoutEffect(() => {
         if (!open || !buttonRef.current) return undefined;
@@ -40,10 +63,15 @@ const Releases = () => {
         if (!open) return undefined;
         const onPointerDown = (event: PointerEvent) => {
             const target = event.target as Node;
+            if ((target as Element).closest?.('[data-release-menu]')) return;
+            setMenu(null);
             if (!panelRef.current?.contains(target) && !buttonRef.current?.contains(target)) setOpen(false);
         };
         const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') setOpen(false);
+            if (event.key === 'Escape') {
+                if (menu) setMenu(null);
+                else setOpen(false);
+            }
         };
         document.addEventListener('pointerdown', onPointerDown, true);
         document.addEventListener('keydown', onKeyDown);
@@ -51,7 +79,7 @@ const Releases = () => {
             document.removeEventListener('pointerdown', onPointerDown, true);
             document.removeEventListener('keydown', onKeyDown);
         };
-    }, [open]);
+    }, [open, menu]);
 
     // loads each list when its tab is opened (saved lists refresh by themselves every few hours)
     useEffect(() => {
@@ -79,12 +107,21 @@ const Releases = () => {
 
     const card = (item: Release, mode: 'theaters' | 'soon') => {
         const soon = mode === 'soon' ? countdown(item.released) : null;
+        const reminded = mode === 'soon' && hasReminder(reminders, item.id);
         return (
-            <div key={`${item.type}-${item.id}`} className={styles['card']}>
+            <div
+                key={`${item.type}-${item.id}`}
+                className={styles['card']}
+                onContextMenu={mode === 'soon' ? (event) => {
+                    event.preventDefault();
+                    setMenu({ x: event.clientX, y: event.clientY, item });
+                } : undefined}
+            >
                 <button type={'button'} className={styles['poster']} title={item.name} onClick={() => openTitle(item)}>
                     {item.poster ? <img src={item.poster} alt={''} loading={'lazy'} /> : <span className={styles['no-poster']}>{item.name}</span>}
                     <span className={styles['badge']}>{item.type === 'series' ? 'Show' : 'Movie'}</span>
                     {soon ? <span className={styles['countdown']}>{soon}</span> : null}
+                    {reminded ? <span className={styles['reminded']} title={'You will be notified when it is out'}>🔔</span> : null}
                     {mode === 'theaters' ? <span className={styles['countdown']}>{openedLabel(item.released)}</span> : null}
                 </button>
                 <div className={styles['name']} title={item.name}>{item.name}</div>
@@ -197,9 +234,33 @@ const Releases = () => {
                         <div className={styles['body']}>
                             {tab === 'theaters' ? renderTheaters() : renderSoon()}
                         </div>
+                        {tab === 'soon' ? <div className={styles['tip']}>Tip: right-click a title to get notified in your 🔔 bell when it's out.</div> : null}
+                        {toast ? <div className={styles['toast']}>{toast}</div> : null}
                         <div className={styles['footer']}>
                             {tab === 'theaters' ? 'US theater releases from Wikipedia' : 'Movies from Wikipedia, shows from TVmaze'} · updates by itself
                         </div>
+                    </div>,
+                    document.body
+                ) : null
+            }
+            {
+                open && menu ? createPortal(
+                    <div
+                        data-release-menu={true}
+                        className={styles['menu']}
+                        style={{ left: Math.min(menu.x, window.innerWidth - 260), top: Math.min(menu.y, window.innerHeight - 110) }}
+                        onContextMenu={(event) => event.preventDefault()}
+                    >
+                        <div className={styles['menu-title']} title={menu.item.name}>{menu.item.name}</div>
+                        <button type={'button'} onClick={() => toggleReminder(menu.item)}>
+                            {hasReminder(reminders, menu.item.id) ? '🔕 Stop notifying me' : "🔔 Notify me when it's out"}
+                        </button>
+                        <button type={'button'} onClick={() => {
+                            setMenu(null);
+                            openTitle(menu.item);
+                        }}>
+                            Open details
+                        </button>
                     </div>,
                     document.body
                 ) : null

@@ -7,6 +7,7 @@ import { useCore } from 'stremio/core';
 import useNotifications from 'stremio/common/useNotifications';
 import { setShowAll, setShowNotify, useNotifyShows } from 'stremio/common/notifyShows';
 import useShowInfo, { parseEpisodeId } from './useShowInfo';
+import { dueReminders, removeReminder, useReminders, type Reminder } from 'stremio/common/releaseReminders';
 import styles from './NotificationsInbox.less';
 
 type Group = {
@@ -88,7 +89,16 @@ const NotificationsInbox = ({ className }: Props) => {
             .sort((a, b) => b.latest - a.latest);
     }, [notifications, notifyShows]);
 
-    const count = groups.reduce((total, group) => total + group.items.length, 0);
+    // titles you asked to be told about (Coming soon, right-click) that are out now
+    const reminders = useReminders();
+    const outNow = useMemo(() => dueReminders(reminders), [reminders]);
+    const openReminder = useCallback((item: Reminder) => {
+        removeReminder(item.id);
+        setOpen(false);
+        if (item.id.startsWith('tt')) navigate(`/metadetails/${item.type}/${encodeURIComponent(item.id)}`);
+        else navigate(`/search?search=${encodeURIComponent(item.name)}`);
+    }, [navigate]);
+    const count = groups.reduce((total, group) => total + group.items.length, 0) + outNow.length;
     const info = useShowInfo(useMemo(() => groups.map(({ metaId, items }) => ({ metaId, videoIds: items.map(({ videoId }) => videoId) })), [groups]));
 
     const dismiss = useCallback((metaId: string) => {
@@ -125,7 +135,8 @@ const NotificationsInbox = ({ className }: Props) => {
 
     const markAllRead = useCallback(() => {
         groups.forEach(({ metaId }) => dismiss(metaId));
-    }, [groups, dismiss]);
+        outNow.forEach(({ id }) => removeReminder(id));
+    }, [groups, dismiss, outNow]);
 
     return (
         <div className={classNames(className, styles['inbox'])}>
@@ -133,7 +144,7 @@ const NotificationsInbox = ({ className }: Props) => {
                 ref={buttonRef}
                 type={'button'}
                 className={classNames(styles['bell'], { [styles['open']]: open, [styles['has-new']]: count > 0 })}
-                title={count > 0 ? `${count} new episode${count === 1 ? '' : 's'}` : 'Notifications'}
+                title={count > 0 ? `${count} new notification${count === 1 ? '' : 's'}` : 'Notifications'}
                 aria-label={'Notifications'}
                 aria-expanded={open}
                 onClick={() => setOpen(!open)}
@@ -145,7 +156,7 @@ const NotificationsInbox = ({ className }: Props) => {
                 open ? createPortal(
                     <div ref={panelRef} className={styles['panel']} style={{ top: position.top, right: position.right }} role={'dialog'} aria-label={'Notifications'}>
                         <div className={styles['header']}>
-                            <div className={styles['title']}>New episodes</div>
+                            <div className={styles['title']}>Notifications</div>
                             {
                                 count > 0 ?
                                     <button type={'button'} className={styles['mark-read']} onClick={markAllRead}>Mark all as read</button>
@@ -154,12 +165,50 @@ const NotificationsInbox = ({ className }: Props) => {
                             }
                         </div>
                         {
+                            outNow.length > 0 ?
+                                <div className={styles['list']}>
+                                    <div className={styles['section-label']}>🍿 Out now</div>
+                                    {outNow.map((item) => (
+                                        <div key={item.id} className={styles['show']}>
+                                            <button type={'button'} className={styles['poster']} onClick={() => openReminder(item)} title={item.name}>
+                                                {
+                                                    item.poster ?
+                                                        <img src={item.poster} alt={''} loading={'lazy'} />
+                                                        :
+                                                        <Icon className={styles['poster-icon']} name={item.type === 'series' ? 'series' : 'movies-outline'} />
+                                                }
+                                            </button>
+                                            <div className={styles['details']}>
+                                                <div className={styles['show-row']}>
+                                                    <button type={'button'} className={styles['show-name']} onClick={() => openReminder(item)}>
+                                                        {item.name}
+                                                    </button>
+                                                    <button type={'button'} className={styles['dismiss']} title={'Clear'} aria-label={'Clear'} onClick={() => removeReminder(item.id)}>
+                                                        <Icon className={styles['dismiss-icon']} name={'close'} />
+                                                    </button>
+                                                </div>
+                                                <button type={'button'} className={styles['episode']} onClick={() => openReminder(item)}>
+                                                    <span className={styles['episode-number']}>{item.type === 'series' ? (item.note?.split(' · ')[0] || 'New show') : 'Movie'}</span>
+                                                    <span className={styles['episode-title']}>is out now</span>
+                                                    <span className={styles['episode-date']}>{item.released ? timeAgo(new Date(`${item.released}T12:00:00`)) : ''}</span>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                                :
+                                null
+                        }
+                        {
+                            groups.length === 0 && outNow.length > 0 ?
+                                null
+                                :
                             groups.length === 0 ?
                                 <div className={styles['empty']}>
                                     <Icon className={styles['empty-icon']} name={'notifications-outline'} />
                                     <div className={styles['empty-title']}>You're all caught up</div>
                                     <div className={styles['empty-text']}>
-                                        Open any show and press its 🔔 bell button to get told here when a new episode comes out.
+                                        Open any show and press its 🔔 bell button to get told here when a new episode comes out. You can also right-click a title in Coming soon (🎬 button at the top) to get told when it's out.
                                     </div>
                                 </div>
                                 :
