@@ -22,6 +22,8 @@ $BuildStamp = Join-Path $LauncherDir '.build-stamp'
 $UpdateSource = Join-Path $LauncherDir 'update-source.txt'
 $GithubStamp = Join-Path $LauncherDir '.github-version'
 $BuildLog = Join-Path $LauncherDir 'build.log'
+# written while this launcher only watches the open app (holds this launcher's process id)
+$WatchingFile = Join-Path $LauncherDir '.watching'
 
 $env:PATH = "$env:APPDATA\npm;$env:ProgramFiles\nodejs;$env:PATH"
 # PowerShell 5's download/unzip progress bars make them many times slower
@@ -307,8 +309,34 @@ if (-not $haveLock) {
     # the other launcher may just be finishing (window closed a moment ago): wait for it a little
     try { $haveLock = $script:LauncherLock.WaitOne(4000) } catch [System.Threading.AbandonedMutexException] { $haveLock = $true }
     if (-not $haveLock) {
-        Log 'Icon clicked again while starting/updating - left the running launcher to it'
-        exit 0
+        # The running launcher may be stuck: it only watches an app whose window is gone or
+        # broken (no window to bring forward), or it has not done anything for minutes.
+        # Then this click takes over instead of doing nothing.
+        $stuckPid = 0
+        try {
+            if (Test-Path $WatchingFile) {
+                $watchPid = [int](Get-Content $WatchingFile -Raw).Trim()
+                if ($watchPid -gt 0 -and $watchPid -ne $PID -and (Get-Process -Id $watchPid -ErrorAction SilentlyContinue)) { $stuckPid = $watchPid }
+            }
+        } catch { }
+        $quietMinutes = 0
+        try { $quietMinutes = ((Get-Date) - (Get-Item $LogFile).LastWriteTime).TotalMinutes } catch { }
+        if ($stuckPid -eq 0 -and $quietMinutes -lt 5) {
+            Log 'Icon clicked again while starting/updating - left the running launcher to it'
+            exit 0
+        }
+        Log "Icon clicked again but the running launcher looks stuck (no app window) - taking over"
+        try {
+            Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+                Where-Object { $_.ProcessId -ne $PID -and ($_.CommandLine -match 'start\.ps1' -or ($_.Name -eq 'stremio-shell-ng.exe' -and $_.CommandLine -like "*localhost:$AppPort*")) } |
+                ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        } catch { }
+        try { $haveLock = $script:LauncherLock.WaitOne(8000) } catch [System.Threading.AbandonedMutexException] { $haveLock = $true }
+        if (-not $haveLock) {
+            Log 'Could not take over from the running launcher'
+            exit 0
+        }
+        try { Remove-Item $WatchingFile -Force -ErrorAction SilentlyContinue } catch { }
     }
 }
 
@@ -560,6 +588,7 @@ try {
                     } catch { Log "Moving the window back failed: $_" }
                     Close-Splash
                     Log "Window shown ($([int]((Get-Date) - $firstSeen).TotalMilliseconds) ms after Stremio started; page ready: $($readyAge -ge 0))"
+                    try { Set-Content -Path $WatchingFile -Value $PID -Encoding ASCII } catch { }
                 }
 
                 # the page never loaded (white/stuck): start Stremio again once
@@ -648,5 +677,6 @@ try {
     Show-Error "Something went wrong starting DZMZ STREAMZ: $_"
     exit 1
 } finally {
+    try { if ((Test-Path $WatchingFile) -and ([int](Get-Content $WatchingFile -Raw).Trim()) -eq $PID) { Remove-Item $WatchingFile -Force -ErrorAction SilentlyContinue } } catch { }
     if (-not $script:ErrorShown -and ($script:SplashOn -or (Test-Splash))) { Close-Splash }
 }
