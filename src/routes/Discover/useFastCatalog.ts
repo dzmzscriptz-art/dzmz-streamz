@@ -18,8 +18,8 @@ const PARALLEL = 12;
 const MAX_YEARS = 110;
 // pages each list loads per round
 const PAGES_PER_ROUND = 4;
-// titles loaded at a time: then it stops until "Load 5,000 more" is pressed
-export const BATCH_SIZE = 5000;
+// titles loaded at a time: then it stops until "Load 3,000 more" is pressed
+export const BATCH_SIZE = 3000;
 
 type Options = {
     enabled: boolean,
@@ -193,7 +193,7 @@ const useFastCatalog = (options: Options) => {
     const [hasMore, setHasMore] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [source, setSource] = useState<string | null>(null);
-    // leftover: titles already fetched that go past the current batch of 5,000 (shown with the next one)
+    // leftover: titles already fetched that go past the current batch of 3,000 (shown with the next one)
     const state = useRef<{ key: string, streams: Stream[], seen: Set<string>, busy: boolean, leftover: MetaPreview[] }>({ key: '', streams: [], seen: new Set(), busy: false, leftover: [] });
     const key = enabled ? `${list}|${type}|${from}|${to}|${genre}` : '';
 
@@ -329,7 +329,7 @@ const useFastCatalog = (options: Options) => {
 
                 state.current.streams = buildStreams(options);
                 setHasMore(true);
-                // the first 5,000 titles load by themselves (they show up as they arrive)
+                // the first 3,000 titles load by themselves (they show up as they arrive)
                 await loadBatch(key, () => cancelled);
             } catch (caught) {
                 if (!cancelled) setError(caught instanceof Error ? caught.message : String(caught));

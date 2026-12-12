@@ -360,7 +360,7 @@ const Discover = () => {
         genre: fastGenre,
     });
     const fastContainerRef = React.useRef(null);
-    // more titles load with the "Load 5,000 more" button at the bottom, not by scrolling
+    // more titles load with the "Load 3,000 more" button at the bottom, not by scrolling
     const onFastScroll = React.useCallback(() => undefined, []);
     // keep going until the screen is full
     React.useEffect(() => {
@@ -647,8 +647,8 @@ const Discover = () => {
                         <div className={styles['year-filter-actions']}>
                             {
                                 fast.hasMore && !fast.loading && fast.items.length > 0 ?
-                                    <Button className={styles['year-filter-button']} title={'Load 5,000 more titles'} onClick={fast.loadMore}>
-                                        Load 5,000 more
+                                    <Button className={styles['year-filter-button']} title={'Load 3,000 more titles'} onClick={fast.loadMore}>
+                                        Load 3,000 more
                                     </Button>
                                     :
                                     null
