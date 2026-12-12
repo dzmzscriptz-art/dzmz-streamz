@@ -5,7 +5,8 @@ import { useNavigate } from 'react-router';
 import { MainNavBars } from 'stremio/components';
 import { searchAll, type MetaPreview } from 'stremio/common/cinemeta';
 import { addToWheel, clearWheel, removeFromWheel, useWheel, type WheelItem } from 'stremio/common/wheel';
-import { useFavorites } from 'stremio/common/favorites';
+import { useCore } from 'stremio/core';
+import { useModelState, withCoreSuspender } from 'stremio/common';
 import { countAction } from 'stremio/common/stats';
 import { playChime, playTick } from 'stremio/common/sfx';
 import styles from './Wheel.less';
@@ -26,7 +27,17 @@ const truncate = (ctx: CanvasRenderingContext2D, text: string, max: number) => {
 const Wheel = () => {
     const navigate = useNavigate();
     const items = useWheel();
-    const favorites = useFavorites();
+    const core = useCore();
+    const [libraryType, setLibraryType] = useState<'all' | 'movie' | 'series'>('all');
+    // your Library (movies and shows you added), newest first
+    const libraryAction = useMemo(() => ({
+        action: 'Load',
+        args: { model: 'LibraryWithFilters', args: { request: { type: libraryType === 'all' ? null : libraryType, sort: 'lastwatched' } } },
+    }), [libraryType]);
+    const library: any = useModelState({ model: 'library', action: libraryAction });
+    const loadMoreLibrary = useCallback(() => {
+        core.transport.dispatch({ action: 'LibraryWithFilters', args: { action: 'LoadNextPage' } }, 'library');
+    }, []);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const rotationRef = useRef(0);
     const [spinning, setSpinning] = useState(false);
@@ -169,12 +180,25 @@ const Wheel = () => {
     }, [query]);
 
     const onWheel = useMemo(() => new Set(items.map(({ id }) => id)), [items]);
-    const quickAdd = useMemo(() => {
+    const quickAdd = useMemo<WheelItem[]>(() => {
         const seen = new Set<string>();
-        return [...favorites]
-            .filter((item) => !seen.has(item.id) && seen.add(item.id))
-            .slice(0, 40);
-    }, [favorites]);
+        const catalog: any[] = Array.isArray(library?.catalog) ? library.catalog : [];
+        return catalog
+            .filter((item) => item && typeof item._id === 'string' && typeof item.name === 'string' && (item.type === 'movie' || item.type === 'series'))
+            .map((item) => ({ id: item._id, type: item.type, name: item.name, poster: typeof item.poster === 'string' && item.poster ? item.poster : null }))
+            .filter((item) => !seen.has(item.id) && Boolean(seen.add(item.id)));
+    }, [library]);
+    const libraryCount = quickAdd.length;
+    const canLoadMore = Boolean(library?.selectable?.nextPage);
+    // puts up to 10 random titles from your Library on the wheel
+    const fillFromLibrary = () => {
+        const pool = quickAdd.filter((item) => !onWheel.has(item.id));
+        for (let i = pool.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [pool[i], pool[j]] = [pool[j], pool[i]];
+        }
+        pool.slice(0, 10).forEach((item) => addToWheel(item));
+    };
 
     const toggle = (item: WheelItem) => onWheel.has(item.id) ? removeFromWheel(item.id) : addToWheel(item);
 
@@ -226,7 +250,7 @@ const Wheel = () => {
                         </div>
                         {
                             items.length === 0 ?
-                                <div className={styles['note']}>Nothing yet. Search above, or add from your Favorites below.</div>
+                                <div className={styles['note']}>Nothing yet. Search above, or add from your Library below.</div>
                                 :
                                 <div className={styles['chips']}>
                                     {items.map((item, index) => (
@@ -242,10 +266,22 @@ const Wheel = () => {
                         }
                     </div>
 
-                    {
-                        quickAdd.length > 0 ?
-                            <div className={styles['section']}>
-                                <div className={styles['section-title']}>Quick add from your Favorites</div>
+                    <div className={styles['section']}>
+                        <div className={styles['section-title']}>
+                            Quick add from your Library
+                            {libraryCount > 1 ? <button type={'button'} className={styles['link']} onClick={fillFromLibrary}>🎲 Add 10 random</button> : null}
+                        </div>
+                        <div className={styles['type-tabs']}>
+                            {(['all', 'movie', 'series'] as const).map((value) => (
+                                <button key={value} type={'button'} className={classNames({ [styles['on']]: libraryType === value })} onClick={() => setLibraryType(value)}>
+                                    {value === 'all' ? 'All' : value === 'movie' ? 'Movies' : 'Shows'}
+                                </button>
+                            ))}
+                        </div>
+                        {
+                            quickAdd.length === 0 ?
+                                <div className={styles['note']}>{libraryType === 'all' ? 'Your Library is empty. Add movies and shows to your Library to see them here.' : `No ${libraryType === 'movie' ? 'movies' : 'shows'} in your Library yet.`}</div>
+                                :
                                 <div className={styles['chips']}>
                                     {quickAdd.map((item) => (
                                         <button key={item.id} type={'button'} className={classNames(styles['pick'], { [styles['on']]: onWheel.has(item.id) })} onClick={() => toggle(item)}>
@@ -255,10 +291,9 @@ const Wheel = () => {
                                         </button>
                                     ))}
                                 </div>
-                            </div>
-                            :
-                            null
-                    }
+                        }
+                        {canLoadMore ? <button type={'button'} className={styles['more']} onClick={loadMoreLibrary}>Show more from your Library</button> : null}
+                    </div>
                 </div>
 
                 {
@@ -294,4 +329,5 @@ const Wheel = () => {
     );
 };
 
-export default Wheel;
+// its own loading boundary, so waiting for the Library never blanks the whole app
+export default withCoreSuspender(Wheel);
