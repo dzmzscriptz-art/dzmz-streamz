@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
 import classnames from 'classnames';
 import { MetaItem } from 'stremio/components';
 import { useSearchParams } from 'react-router-dom';
@@ -57,7 +56,9 @@ const PersonPanel = ({ person, kind, onKind, onClose }: { person: Person, kind: 
     const shown = useMemo(() => (credits ?? []).filter((credit) => kind === 'all' || credit.type === kind), [credits, kind]);
     const movies = (credits ?? []).filter((credit) => credit.type === 'movie').length;
     const shows = (credits ?? []).length - movies;
-    return createPortal(
+    // drawn inside the search page (not on top of the whole app), so a movie or show you open
+    // covers it like any other page, and Back shows it again
+    return (
         <div className={styles['person-overlay']} onClick={(event) => {
             if (event.target === event.currentTarget) onClose();
         }}>
@@ -106,8 +107,7 @@ const PersonPanel = ({ person, kind, onKind, onClose }: { person: Person, kind: 
                 </div>
                 <div className={styles['footer']}>From Wikidata</div>
             </div>
-        </div>,
-        document.body
+        </div>
     );
 };
 
