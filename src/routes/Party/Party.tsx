@@ -14,9 +14,13 @@ import {
     setReadyCheck,
     setWaitForLaggers,
     setPartyName,
+    setWallpaper,
     useParty,
     usePartyName,
 } from 'stremio/common/watchParty';
+import { usePlatform } from 'stremio/common/Platform';
+import { useExtras } from 'stremio/common/extras';
+import WallpaperPicker from './WallpaperPicker';
 import styles from './Party.less';
 
 const stopKeys = (event: React.KeyboardEvent) => event.stopPropagation();
@@ -26,6 +30,9 @@ const Party = () => {
     const savedName = usePartyName();
     const [code, setCode] = useState('');
     const [copied, setCopied] = useState(false);
+    const [pickingWall, setPickingWall] = useState(false);
+    const platform = usePlatform();
+    const wallpapersOn = useExtras().partyWallpapers !== false;
 
 
     const busy = party.status === 'connecting';
@@ -42,6 +49,19 @@ const Party = () => {
 
     return (
         <MainNavBars className={styles['party-container']} route={'party'}>
+            {
+                connected && wallpapersOn && party.wallpaper ?
+                    // the room's wallpaper (picked by the host), with the photographer's credit
+                    <>
+                        <div className={styles['wallpaper']} style={{ backgroundImage: `url("${party.wallpaper.url}")` }} />
+                        <div className={styles['wall-credit']}>
+                            Photo by <button type={'button'} onClick={() => platform.openExternal(party.wallpaper!.byUrl)}>{party.wallpaper.by}</button> on <button type={'button'} onClick={() => platform.openExternal(party.wallpaper!.photoUrl)}>Unsplash</button>
+                        </div>
+                    </>
+                    :
+                    null
+            }
+            {pickingWall ? <WallpaperPicker onClose={() => setPickingWall(false)} /> : null}
             <ReactionRain />
             <div className={styles['party-content']}>
                 <div className={styles['header']}>
@@ -110,6 +130,20 @@ const Party = () => {
                                     </button>
                                     <div className={styles['muted']}>{copied ? 'Copied!' : 'Click the code to copy it'}</div>
                                 </div>
+
+                                {
+                                    party.role === 'host' && wallpapersOn ?
+                                        <div className={styles['section']}>
+                                            <div className={styles['label']}>Room wallpaper</div>
+                                            <div className={styles['wall-actions']}>
+                                                <button type={'button'} className={styles['secondary']} onClick={() => setPickingWall(true)}>🖼 {party.wallpaper ? 'Change' : 'Pick'} wallpaper</button>
+                                                {party.wallpaper ? <button type={'button'} className={styles['secondary']} onClick={() => setWallpaper(null)}>Remove</button> : null}
+                                            </div>
+                                            <div className={styles['muted']}>Everyone in the party sees it.</div>
+                                        </div>
+                                        :
+                                        null
+                                }
 
                                 <div className={styles['section']}>
                                     <div className={styles['label']}>In the party ({party.members.length})</div>

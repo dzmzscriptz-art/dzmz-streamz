@@ -29,6 +29,7 @@ import {
     myLook,
     recommendToFriend,
     requestLook,
+    requestWeather,
     type SharedLook,
 } from 'stremio/common/friends';
 import { CLICK_STYLES, CURSOR_STYLES, POSTER_STYLES, TRAIL_STYLES, setFx } from 'stremio/common/fx';
@@ -39,6 +40,7 @@ import useProfile from 'stremio/common/useProfile';
 import useToast from 'stremio/common/Toast/useToast';
 import { useExtras } from 'stremio/common/extras';
 import { useParty } from 'stremio/common/watchParty';
+import { describe as describeWeather } from 'stremio/common/weather';
 import styles from './Friends.less';
 
 const stopKeys = (event: React.KeyboardEvent) => event.stopPropagation();
@@ -414,6 +416,22 @@ export const FriendsPanel = () => {
     const live = useFriendsLive();
     const party = useParty();
     const myCode = formatCode(getMyId());
+    // ask online friends for their weather now and then (they answer only if they share it)
+    const onlineIds = friends.filter((friend) => live.presence[friend.id]?.online).map((friend) => friend.id).join(',');
+    useEffect(() => {
+        const ask = () => {
+            onlineIds.split(',').filter(Boolean).forEach((id) => {
+                const known = live.weather?.[id];
+                if (!known || Date.now() - known.at > 20 * 60 * 1000) requestWeather(id);
+            });
+        };
+        const first = window.setTimeout(ask, 1500);
+        const timer = window.setInterval(ask, 5 * 60 * 1000);
+        return () => {
+            window.clearTimeout(first);
+            window.clearInterval(timer);
+        };
+    }, [onlineIds]);
     const [code, setCode] = useState('');
     const [message, setMessage] = useState<string | null>(null);
     const [lookup, setLookup] = useState<CodeLookup | 'loading' | null>(null);
@@ -556,6 +574,8 @@ export const FriendsPanel = () => {
                             const online = presence?.online === true;
                             const theirParty = online ? presence?.party ?? null : null;
                             const sameParty = theirParty !== null && inParty && theirParty === party.code;
+                            const theirWeather = online ? live.weather?.[friend.id]?.weather ?? null : null;
+                            const weatherLook = theirWeather ? describeWeather(theirWeather) : null;
                             return (
                                 <div key={friend.id} className={classNames(styles['friend'], { [styles['online']]: online })}>
                                     <div className={styles['avatar']}>
@@ -563,7 +583,17 @@ export const FriendsPanel = () => {
                                         <span className={styles['dot']} />
                                     </div>
                                     <div className={styles['info']}>
-                                        <div className={styles['name']}>{friend.name}</div>
+                                        <div className={styles['name']}>
+                                            {friend.name}
+                                            {
+                                                theirWeather && weatherLook ?
+                                                    <span className={styles['friend-weather']} title={`${weatherLook.text}${theirWeather.place ? ` in ${theirWeather.place}` : ''}`}>
+                                                        {weatherLook.emoji} {theirWeather.temp}°{theirWeather.unit}{theirWeather.place ? ` · ${theirWeather.place}` : ''}
+                                                    </span>
+                                                    :
+                                                    null
+                                            }
+                                        </div>
                                         <div className={styles['status']}>
                                             {
                                                 !online ? 'Offline'

@@ -15,6 +15,7 @@ import { getFx, type FxSettings } from './fx';
 import themes from '../themes';
 import { getUsername, subscribeUsername } from './username';
 import { getParty, joinParty, loadPeer, subscribeParty } from './watchParty';
+import { getWeather, getWeatherSettings } from './weather';
 
 const PEER_PREFIX = 'dzmz-streamz-user-';
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -66,7 +67,14 @@ type Wire =
     | { t: 'shot', shot: SharedShot }
     | { t: 'look-req' }
     | { t: 'look', look: SharedLook }
-    | { t: 'look-hidden' };
+    | { t: 'look-hidden' }
+    | { t: 'weather-req' }
+    | { t: 'weather', weather: SharedWeather }
+    | { t: 'weather-hidden' };
+
+// a friend's weather, if they share it (Settings > Weather)
+export type SharedWeather = { temp: number, unit: 'F' | 'C', code: number, isDay: boolean, place: string };
+export type FriendWeather = { status: 'loading' | 'ready' | 'hidden', weather: SharedWeather | null, at: number };
 
 const makeId = () => Array.from({ length: 8 }, () => CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)]).join('');
 
@@ -108,9 +116,10 @@ type Live = {
     presence: Record<string, Presence>,
     favorites: Record<string, FriendFavorites>,
     looks: Record<string, FriendLook>,
+    weather: Record<string, FriendWeather>,
     notices: FriendNotice[],
 };
-let live: Live = { status: 'off', error: null, presence: {}, favorites: {}, looks: {}, notices: [] };
+let live: Live = { status: 'off', error: null, presence: {}, favorites: {}, looks: {}, weather: {}, notices: [] };
 const liveListeners = new Set<() => void>();
 const setLive = (patch: Partial<Live>) => {
     live = { ...live, ...patch };
@@ -310,6 +319,37 @@ const handle = (id: string, message: Wire) => {
             break;
         case 'look-hidden':
             if (isFriend(id)) setLive({ looks: { ...live.looks, [id]: { status: 'hidden', look: null } } });
+            break;
+        case 'weather-req': {
+            if (!isFriend(id)) break;
+            const settings = getWeatherSettings();
+            if (!settings.enabled || !settings.share || !settings.place) {
+                sendTo(id, { t: 'weather-hidden' });
+                break;
+            }
+            const place = settings.place.name === 'My location' ? '' : settings.place.name.split(',')[0];
+            getWeather(settings.place)
+                .then((weather) => sendTo(id, { t: 'weather', weather: { temp: weather.temp, unit: weather.unit, code: weather.code, isDay: weather.isDay, place } }))
+                .catch(() => sendTo(id, { t: 'weather-hidden' }));
+            break;
+        }
+        case 'weather': {
+            const weather = message.weather;
+            if (!isFriend(id) || !weather || !Number.isFinite(weather.temp) || !Number.isFinite(weather.code)) break;
+            setLive({
+                weather: {
+                    ...live.weather,
+                    [id]: {
+                        status: 'ready',
+                        at: Date.now(),
+                        weather: { temp: Math.round(weather.temp), unit: weather.unit === 'C' ? 'C' : 'F', code: weather.code, isDay: weather.isDay === true, place: String(weather.place ?? '').slice(0, 40) },
+                    },
+                },
+            });
+            break;
+        }
+        case 'weather-hidden':
+            if (isFriend(id)) setLive({ weather: { ...live.weather, [id]: { status: 'hidden', weather: null, at: Date.now() } } });
             break;
         case 'favs-hidden':
             if (isFriend(id)) setLive({ favorites: { ...live.favorites, [id]: { status: 'hidden', items: [], at: Date.now() } } });
@@ -597,6 +637,14 @@ export const requestLook = (id: string) => {
     }
     setLive({ looks: { ...live.looks, [id]: { status: 'loading', look: live.looks[id]?.look ?? null } } });
     sendRaw(connection, { t: 'look-req' });
+};
+
+// asks an online friend for their weather (they answer only if they share it)
+export const requestWeather = (id: string) => {
+    const connection = connections.get(id);
+    if (!connection || !connection.open) return;
+    setLive({ weather: { ...live.weather, [id]: { status: 'loading', weather: live.weather[id]?.weather ?? null, at: Date.now() } } });
+    sendRaw(connection, { t: 'weather-req' });
 };
 
 export const joinFriendParty = (code: string) => {

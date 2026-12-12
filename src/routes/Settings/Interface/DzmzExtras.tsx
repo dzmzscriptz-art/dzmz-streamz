@@ -4,6 +4,7 @@ import { WALL_STYLES, setExtras, useExtras, type WallStyle } from 'stremio/commo
 import { playWhoosh } from 'stremio/common/sfx';
 import { Group, Row } from '../components';
 import GiphyKey from './GiphyKey';
+import UnsplashKey from './UnsplashKey';
 
 const COUNTDOWNS = [3, 5, 10, 15].map((seconds) => ({ value: String(seconds), label: `${seconds} seconds` }));
 
@@ -92,6 +93,14 @@ const DzmzExtras = () => {
                 <Toggle aria-label={'GIFs in Watch Party chat'} checked={extras.partyGifs !== false} onClick={() => setExtras({ partyGifs: extras.partyGifs === false })} />
             </Row>
             {extras.partyGifs !== false ? <GiphyKey /> : null}
+            <Row
+                rowId={'extrasPartyWallpapers'}
+                label={'Watch Party room wallpapers'}
+                description={'The party host can pick a wallpaper (Unsplash photo) for the Party page, and everyone in the party sees it. Off: no wallpapers shown or picked.'}
+            >
+                <Toggle aria-label={'Watch Party room wallpapers'} checked={extras.partyWallpapers !== false} onClick={() => setExtras({ partyWallpapers: extras.partyWallpapers === false })} />
+            </Row>
+            {extras.partyWallpapers !== false ? <UnsplashKey /> : null}
             <Row
                 rowId={'extrasCapture'}
                 label={'Screenshot and GIF maker'}

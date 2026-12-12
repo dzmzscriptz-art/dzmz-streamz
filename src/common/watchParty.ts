@@ -4,6 +4,7 @@
 // reactions are shared: every person streams from their own add-ons, so nobody's
 // stream links or debrid keys ever leave their PC.
 
+import { isWallpaper, type Wallpaper } from './unsplash';
 import { useSyncExternalStore } from 'react';
 import { getUsername, setUsername, useUsername } from './username';
 
@@ -53,6 +54,8 @@ export type PartyState = {
     gate: PartyGate | null,
     readyCheck: boolean,
     waitForLaggers: boolean,
+    // the room's wallpaper (an Unsplash photo the host picked)
+    wallpaper: Wallpaper | null,
 };
 
 type Wire =
@@ -65,9 +68,10 @@ type Wire =
     | { t: 'react', reaction: Reaction }
     | { t: 'watch', now: NowWatching }
     | { t: 'play', playback: Playback, heartbeat?: boolean }
-    | { t: 'sync-req', videoKey: string };
+    | { t: 'sync-req', videoKey: string }
+    | { t: 'wallpaper', wallpaper: Wallpaper | null };
 
-const INITIAL: PartyState = { status: 'idle', role: null, code: null, error: null, members: [], messages: [], nowWatching: null, unread: 0, myId: null, everyoneControls: false, gate: null, readyCheck: true, waitForLaggers: false };
+const INITIAL: PartyState = { status: 'idle', role: null, code: null, error: null, members: [], messages: [], nowWatching: null, unread: 0, myId: null, everyoneControls: false, gate: null, readyCheck: true, waitForLaggers: false, wallpaper: null };
 
 let state: PartyState = INITIAL;
 const listeners = new Set<() => void>();
@@ -190,6 +194,9 @@ const apply = (message: Wire) => {
             break;
         case 'gate':
             setState({ gate: message.gate ?? null });
+            break;
+        case 'wallpaper':
+            setState({ wallpaper: isWallpaper(message.wallpaper) ? message.wallpaper : null });
             break;
         case 'denied':
             deniedListeners.forEach((listener) => listener());
@@ -317,13 +324,15 @@ export const createParty = async () => {
                 shareMembers();
                 if (state.nowWatching) sendTo(connection, { t: 'watch', now: state.nowWatching });
                 if (state.gate) sendTo(connection, { t: 'gate', gate: state.gate });
+                if (state.wallpaper) sendTo(connection, { t: 'wallpaper', wallpaper: state.wallpaper });
                 state.messages.slice(-30).filter((entry) => !entry.system).forEach((entry) => sendTo(connection, { t: 'chat', message: entry }));
                 const join: PartyMessage = { id: uid(), name: '', text: `${guests.get(id)!.name} joined`, at: Date.now(), system: true };
                 addMessage(join);
                 broadcast({ t: 'chat', message: join }, id);
                 return;
             }
-            if (message.t === 'members' || message.t === 'denied' || message.t === 'gate') return;
+            // only the host sets these
+            if (message.t === 'members' || message.t === 'denied' || message.t === 'gate' || message.t === 'wallpaper') return;
             if (message.t === 'status') {
                 const status = message.status;
                 if (status && typeof status === 'object') {
@@ -419,6 +428,14 @@ export const sendChat = (text: string) => {
     const message: PartyMessage = { id: uid(), name: myName(), text: trimmed, at: Date.now() };
     addMessage(message);
     send({ t: 'chat', message });
+};
+
+// the host picks the room's wallpaper (or clears it); everyone in the party sees it
+export const setWallpaper = (wallpaper: Wallpaper | null) => {
+    if (state.role !== 'host') return;
+    const clean = wallpaper && isWallpaper(wallpaper) ? { url: wallpaper.url, thumb: wallpaper.thumb, by: wallpaper.by, byUrl: wallpaper.byUrl, photoUrl: wallpaper.photoUrl } : null;
+    setState({ wallpaper: clean });
+    broadcast({ t: 'wallpaper', wallpaper: clean });
 };
 
 // a GIF in the chat (GIPHY): friends on an older version see "[GIF]"

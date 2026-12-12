@@ -13,6 +13,7 @@ const { default: Spotlight, Placeholder: SpotlightPlaceholder } = require('./Spo
 const { default: useScrolledPast } = require('./Spotlight/useScrolledPast');
 const { LiveWall } = require('stremio/components/DzmzExtras');
 const { hideRow, rowKey, useHiddenRows } = require('stremio/common/hiddenRows');
+const { default: WeatherRow } = require('./WeatherRow');
 const styles = require('./styles');
 const { default: StreamingServerWarning } = require('./StreamingServerWarning');
 const { default: WelcomeSupportersModal } = require('stremio/components/WelcomeSupportersModal');
@@ -86,6 +87,7 @@ const Board = () => {
                             :
                             null
                     }
+                    <WeatherRow className={styles['board-row']} />
                     {
                         liveTvCatalog.items.length > 0 ?
                             <MetaRow

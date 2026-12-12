@@ -1,5 +1,183 @@
 .party-container {
+    // the room's wallpaper: behind everything, darkened so text stays readable
+    .wallpaper {
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+        pointer-events: none;
+        background-size: cover;
+        background-position: center;
+        opacity: 0.45;
+        animation: party-wall-in 0.8s ease both;
+
+        &::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(180deg, rgba(5, 5, 12, 0.35), rgba(5, 5, 12, 0.85));
+        }
+    }
+
+    .wall-credit {
+        position: absolute;
+        right: 1rem;
+        bottom: calc(0.6rem + var(--floating-nav-clearance, 0rem));
+        z-index: 2;
+        font-size: 0.75rem;
+        color: rgba(255, 255, 255, 0.7);
+
+        button {
+            padding: 0;
+            border: none;
+            font: inherit;
+            text-decoration: underline;
+            cursor: pointer;
+            color: inherit;
+            background: none;
+        }
+    }
+
+    .wall-modal {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(0, 0, 0, 0.6);
+
+        .wall-box {
+            width: min(52rem, 92vw);
+            max-height: 86vh;
+            display: flex;
+            flex-direction: column;
+            gap: 0.8rem;
+            padding: 1.3rem;
+            border-radius: 1.1rem;
+            color: var(--foreground-color-primary);
+            background: var(--modal-background-color, rgba(14, 14, 28, 0.97));
+            box-shadow: 0 1.5rem 4rem rgba(0, 0, 0, 0.6);
+
+            a {
+                color: var(--accent-background-color);
+            }
+
+            .wall-head {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+
+                .wall-title {
+                    font-size: 1.3rem;
+                    font-weight: 900;
+                }
+
+                .wall-close {
+                    width: 2.2rem;
+                    height: 2.2rem;
+                    border: none;
+                    border-radius: 50%;
+                    cursor: pointer;
+                    color: inherit;
+                    background: rgba(255, 255, 255, 0.1);
+                }
+            }
+
+            .input {
+                padding: 0.75rem 1rem;
+                border-radius: 0.8rem;
+                border: 1px solid rgba(255, 255, 255, 0.12);
+                outline: none;
+                font-size: 1rem;
+                color: var(--foreground-color-primary);
+                background: rgba(0, 0, 0, 0.25);
+
+                &:focus {
+                    border-color: var(--accent-background-color);
+                }
+            }
+
+            .muted {
+                font-size: 0.85rem;
+                opacity: 0.7;
+                line-height: 1.4;
+            }
+
+            .error {
+                font-size: 0.9rem;
+                color: #ff8fa3;
+            }
+
+            .wall-ideas {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0.4rem;
+
+                button {
+                    padding: 0.35rem 0.8rem;
+                    border: none;
+                    border-radius: 2rem;
+                    font: inherit;
+                    font-size: 0.85rem;
+                    font-weight: 700;
+                    cursor: pointer;
+                    color: inherit;
+                    background: rgba(255, 255, 255, 0.1);
+
+                    &:hover {
+                        color: var(--accent-foreground-color);
+                        background: var(--accent-background-color);
+                    }
+                }
+            }
+
+            .wall-grid {
+                flex: 1 1 auto;
+                min-height: 0;
+                overflow-y: auto;
+                display: grid;
+                grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+                gap: 0.6rem;
+
+                .wall-cell {
+                    position: relative;
+                    padding: 0;
+                    border: none;
+                    border-radius: 0.7rem;
+                    cursor: pointer;
+                    aspect-ratio: 16 / 10;
+                    overflow: hidden;
+                    background: rgba(255, 255, 255, 0.06);
+
+                    img {
+                        width: 100%;
+                        height: 100%;
+                        object-fit: cover;
+                    }
+
+                    span {
+                        position: absolute;
+                        left: 0;
+                        right: 0;
+                        bottom: 0;
+                        padding: 0.3rem 0.5rem;
+                        font-size: 0.7rem;
+                        text-align: left;
+                        color: #fff;
+                        background: linear-gradient(transparent, rgba(0, 0, 0, 0.75));
+                    }
+
+                    &:hover {
+                        box-shadow: 0 0 0 2px var(--accent-background-color);
+                    }
+                }
+            }
+        }
+    }
+
     .party-content {
+        position: relative;
+        z-index: 1;
         width: 100%;
         height: 100%;
         overflow-y: auto;
@@ -51,6 +229,27 @@
 
             &:focus {
                 border-color: var(--accent-background-color);
+            }
+        }
+
+        .wall-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+        }
+
+        .secondary {
+            padding: 0.6rem 1rem;
+            border: none;
+            border-radius: 0.8rem;
+            font: inherit;
+            font-weight: 700;
+            cursor: pointer;
+            color: var(--foreground-color-primary);
+            background: rgba(255, 255, 255, 0.1);
+
+            &:hover {
+                background: rgba(255, 255, 255, 0.18);
             }
         }
 
@@ -346,4 +545,9 @@
             }
         }
     }
+}
+
+@keyframes party-wall-in {
+    from { opacity: 0; }
+    to { opacity: 0.45; }
 }

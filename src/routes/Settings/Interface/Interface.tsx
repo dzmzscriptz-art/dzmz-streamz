@@ -12,6 +12,7 @@ import ProfilePicture from './ProfilePicture';
 import BackupRestore from './BackupRestore';
 import Effects from './Effects';
 import DzmzExtras from './DzmzExtras';
+import WeatherSettings from './WeatherSettings';
 
 type Props = {
     profile: Profile,
@@ -45,6 +46,7 @@ const Interface = ({ profile, spotlight }: Props) => {
             <FriendsPrivacy />
             <CustomTheme profile={profile} />
             <DzmzExtras />
+            <WeatherSettings />
             <Effects />
             <ProfilePicture />
             <BackupRestore />
