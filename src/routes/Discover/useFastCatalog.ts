@@ -16,8 +16,10 @@ const CINEMETA = 'https://v3-cinemeta.strem.io';
 const PAGE_SIZE = 100;
 const PARALLEL = 12;
 const MAX_YEARS = 110;
-// pages each list loads per round while everything loads by itself
+// pages each list loads per round
 const PAGES_PER_ROUND = 4;
+// titles loaded at a time: then it stops until "Load 5,000 more" is pressed
+export const BATCH_SIZE = 5000;
 
 type Options = {
     enabled: boolean,
@@ -191,7 +193,8 @@ const useFastCatalog = (options: Options) => {
     const [hasMore, setHasMore] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [source, setSource] = useState<string | null>(null);
-    const state = useRef<{ key: string, streams: Stream[], seen: Set<string>, busy: boolean }>({ key: '', streams: [], seen: new Set(), busy: false });
+    // leftover: titles already fetched that go past the current batch of 5,000 (shown with the next one)
+    const state = useRef<{ key: string, streams: Stream[], seen: Set<string>, busy: boolean, leftover: MetaPreview[] }>({ key: '', streams: [], seen: new Set(), busy: false, leftover: [] });
     const key = enabled ? `${list}|${type}|${from}|${to}|${genre}` : '';
 
     const matches = useCallback((meta: MetaPreview) => {
@@ -203,8 +206,16 @@ const useFastCatalog = (options: Options) => {
     }, [from, to, genre]);
 
     // one round: the next page(s) of every open list, mixed rank by rank
-    const loadRound = useCallback(async (roundKey: string, pagesPerStream: number): Promise<number> => {
+    // room: how many more titles fit in this batch (the rest wait in "leftover")
+    const loadRound = useCallback(async (roundKey: string, pagesPerStream: number, room: number = Infinity): Promise<number> => {
         const current = state.current;
+        if (current.leftover.length > 0) {
+            const shown = current.leftover.slice(0, room);
+            current.leftover = current.leftover.slice(shown.length);
+            setItems((existing) => existing.concat(shown));
+            setHasMore(current.leftover.length > 0 || current.streams.some((stream) => !stream.done));
+            return shown.length;
+        }
         const open = current.streams.filter((stream) => !stream.done);
         if (open.length === 0) return 0;
         // each list gives its next page(s) in order. Stremio's lists don't always send 100 titles
@@ -240,33 +251,50 @@ const useFastCatalog = (options: Options) => {
                 }
             });
         }
-        setItems((existing) => existing.concat(mixed));
-        setHasMore(current.streams.some((stream) => !stream.done));
-        return mixed.length;
+        const shown = mixed.slice(0, room);
+        current.leftover = mixed.slice(shown.length);
+        setItems((existing) => existing.concat(shown));
+        setHasMore(current.leftover.length > 0 || current.streams.some((stream) => !stream.done));
+        return shown.length;
     }, [type, matches]);
+
+    // loads up to BATCH_SIZE more titles, round after round, then stops. Stops early when every
+    // list is done, or after a few rounds in a row brought nothing new.
+    const loadBatch = useCallback(async (batchKey: string, isCancelled: () => boolean) => {
+        let added = 0;
+        let emptyRounds = 0;
+        const more = () => state.current.leftover.length > 0 || state.current.streams.some((stream) => !stream.done);
+        while (!isCancelled() && state.current.key === batchKey && added < BATCH_SIZE && more()) {
+            const found = await loadRound(batchKey, PAGES_PER_ROUND, BATCH_SIZE - added);
+            added += found;
+            emptyRounds = found > 0 ? 0 : emptyRounds + 1;
+            if (emptyRounds >= 3) break;
+            await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+        return added;
+    }, [loadRound]);
 
     const loadMore = useCallback(async () => {
         const current = state.current;
-        if (!enabled || current.busy || !current.streams.some((stream) => !stream.done)) return;
+        if (!enabled || current.busy || (current.leftover.length === 0 && !current.streams.some((stream) => !stream.done))) return;
         const roundKey = current.key;
         current.busy = true;
         setLoading(true);
         try {
-            // filters that match few titles fetch several pages at a time
-            await loadRound(roundKey, genre || from !== null || to !== null ? 3 : 1);
+            await loadBatch(roundKey, () => false);
         } finally {
             if (state.current.key === roundKey) {
                 state.current.busy = false;
                 setLoading(false);
             }
         }
-    }, [enabled, loadRound, genre, from, to]);
+    }, [enabled, loadBatch]);
 
     useEffect(() => {
         setItems([]);
         setError(null);
         setSource(null);
-        state.current = { key, streams: [], seen: new Set(), busy: false };
+        state.current = { key, streams: [], seen: new Set(), busy: false, leftover: [] };
         if (!enabled) {
             setHasMore(false);
             setLoading(false);
@@ -301,16 +329,8 @@ const useFastCatalog = (options: Options) => {
 
                 state.current.streams = buildStreams(options);
                 setHasMore(true);
-                // loads everything by itself, round after round (no scrolling needed); titles show up
-                // as each round arrives. Stops when every list is done, or after a few rounds in a row
-                // brought nothing new (then scrolling down tries again).
-                let emptyRounds = 0;
-                while (!cancelled && state.current.key === key && state.current.streams.some((stream) => !stream.done)) {
-                    const found = await loadRound(key, PAGES_PER_ROUND);
-                    emptyRounds = found > 0 ? 0 : emptyRounds + 1;
-                    if (emptyRounds >= 3) break;
-                    await new Promise((resolve) => setTimeout(resolve, 150));
-                }
+                // the first 5,000 titles load by themselves (they show up as they arrive)
+                await loadBatch(key, () => cancelled);
             } catch (caught) {
                 if (!cancelled) setError(caught instanceof Error ? caught.message : String(caught));
             } finally {
