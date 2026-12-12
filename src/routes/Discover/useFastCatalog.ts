@@ -16,7 +16,8 @@ const CINEMETA = 'https://v3-cinemeta.strem.io';
 const PAGE_SIZE = 100;
 const PARALLEL = 12;
 const MAX_YEARS = 110;
-const TARGET_FIRST_LOAD = 100;
+// pages each list loads per round while everything loads by itself
+const PAGES_PER_ROUND = 4;
 
 type Options = {
     enabled: boolean,
@@ -300,12 +301,15 @@ const useFastCatalog = (options: Options) => {
 
                 state.current.streams = buildStreams(options);
                 setHasMore(true);
-                const narrow = Boolean(genre) || from !== null || to !== null;
-                let found = 0;
-                for (let round = 0; round < 6 && found < TARGET_FIRST_LOAD && !cancelled; round++) {
-                    found += await loadRound(key, narrow ? 3 : 1);
-                    if (state.current.key !== key || !state.current.streams.some((stream) => !stream.done)) break;
-                    if (!narrow && found > 0) break;
+                // loads everything by itself, round after round (no scrolling needed); titles show up
+                // as each round arrives. Stops when every list is done, or after a few rounds in a row
+                // brought nothing new (then scrolling down tries again).
+                let emptyRounds = 0;
+                while (!cancelled && state.current.key === key && state.current.streams.some((stream) => !stream.done)) {
+                    const found = await loadRound(key, PAGES_PER_ROUND);
+                    emptyRounds = found > 0 ? 0 : emptyRounds + 1;
+                    if (emptyRounds >= 3) break;
+                    await new Promise((resolve) => setTimeout(resolve, 150));
                 }
             } catch (caught) {
                 if (!cancelled) setError(caught instanceof Error ? caught.message : String(caught));
