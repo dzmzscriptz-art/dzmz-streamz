@@ -4,7 +4,6 @@ import { WALL_STYLES, setExtras, useExtras, type WallStyle } from 'stremio/commo
 import { playWhoosh } from 'stremio/common/sfx';
 import { Group, Row } from '../components';
 import GiphyKey from './GiphyKey';
-import PosterKeys from './PosterKeys';
 
 const COUNTDOWNS = [3, 5, 10, 15].map((seconds) => ({ value: String(seconds), label: `${seconds} seconds` }));
 
@@ -93,7 +92,6 @@ const DzmzExtras = () => {
                 <Toggle aria-label={'GIFs in Watch Party chat'} checked={extras.partyGifs !== false} onClick={() => setExtras({ partyGifs: extras.partyGifs === false })} />
             </Row>
             {extras.partyGifs !== false ? <GiphyKey /> : null}
-            <PosterKeys />
             <Row
                 rowId={'extrasPartyWallpapers'}
                 label={'Watch Party room themes'}

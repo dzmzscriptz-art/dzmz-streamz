@@ -3,11 +3,7 @@
 //   2. TVmaze (shows, by IMDb id - an exact match)
 //   3. Wikipedia: the poster on the title's own page, found through Wikidata's IMDb id
 //   4. AniList (anime add-ons: anilist:, mal: and kitsu: ids)
-// plus, when you added them in Settings, your own TMDB key (tried right after Stremio's)
-// and OMDb key (tried last).
 // Results are saved on this PC (found: 30 days, not found: 3 days) so each title is looked up once.
-
-import { getOmdbKey, getTmdbKey, tmdbRequest } from './posterKeys';
 
 type Saved = { url: string | null, at: number };
 const SAVE_KEY = 'dzmz-poster-fallback';
@@ -85,34 +81,6 @@ const fromMetahub = async (imdb: string) => {
     return (await loads(url)) ? url : null;
 };
 
-const fromTmdb = async (imdb: string, type: string) => {
-    const response = await tmdbRequest(`/find/${encodeURIComponent(imdb)}?external_source=imdb_id`);
-    if (!response.ok) return null;
-    const json = await response.json();
-    const results = type === 'series' ? [...(json?.tv_results ?? []), ...(json?.movie_results ?? [])] : [...(json?.movie_results ?? []), ...(json?.tv_results ?? [])];
-    const path = results.find((item: any) => typeof item?.poster_path === 'string')?.poster_path;
-    return path ? `https://image.tmdb.org/t/p/w500${path}` : null;
-};
-
-const fromOmdb = async (imdb: string) => {
-    const json = await getJson(`https://www.omdbapi.com/?i=${encodeURIComponent(imdb)}&apikey=${encodeURIComponent(getOmdbKey())}`);
-    const url = json?.Poster;
-    return typeof url === 'string' && /^https:\/\//.test(url) ? url : null;
-};
-
-// a key was just added: titles that found nothing before get another look
-export const forgetMissingPosters = () => {
-    const all = load();
-    Object.keys(all).forEach((key) => {
-        if (!all[key].url) delete all[key];
-    });
-    try {
-        localStorage.setItem(SAVE_KEY, JSON.stringify(all));
-    } catch {
-        // ignore
-    }
-};
-
 const fromTvmaze = async (imdb: string) => {
     const show = await getJson(`https://api.tvmaze.com/lookup/shows?imdb=${encodeURIComponent(imdb)}`);
     const url = show?.image?.original || show?.image?.medium;
@@ -179,10 +147,8 @@ export const findPoster = (id: string, type: string, name: string | null, failed
             const attempts: (() => Promise<string | null>)[] = [];
             if (imdb) {
                 attempts.push(() => fromMetahub(imdb));
-                if (getTmdbKey()) attempts.push(() => fromTmdb(imdb, type));
                 if (type === 'series') attempts.push(() => fromTvmaze(imdb));
                 attempts.push(() => fromWikipedia(imdb));
-                if (getOmdbKey()) attempts.push(() => fromOmdb(imdb));
             }
             if (anime) attempts.push(() => fromAnilist(id, name));
             for (const attempt of attempts) {

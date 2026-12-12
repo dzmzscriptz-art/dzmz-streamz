@@ -80,7 +80,8 @@ const App = () => {
 
     React.useEffect(() => {
         // the removed "Title sources" feature: forget its saved keys, links and lookups
-        ['dzmz-title-sources', 'dzmz-title-sources-v2', 'dzmz-tmdb-imdb', 'dzmz-tmdb-posters'].forEach((key) => {
+        // and the removed TMDB / OMDb poster keys
+        ['dzmz-title-sources', 'dzmz-title-sources-v2', 'dzmz-tmdb-imdb', 'dzmz-tmdb-posters', 'dzmz-tmdb-key', 'dzmz-omdb-key'].forEach((key) => {
             try {
                 localStorage.removeItem(key);
             } catch (_) {
