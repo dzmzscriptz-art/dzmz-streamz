@@ -126,19 +126,19 @@ export const PartyChat = ({ className, compact = false }: { className?: string, 
                 ))}
             </div>
             <ReactionBar />
+            {
+                gifsOn && gifOpen ?
+                    <GifPicker
+                        onPick={(gif) => {
+                            sendGif(gif);
+                            setGifOpen(false);
+                        }}
+                        onClose={closeGifs}
+                    />
+                    :
+                    null
+            }
             <form className={styles['composer']} onSubmit={submit}>
-                {
-                    gifsOn && gifOpen ?
-                        <GifPicker
-                            onPick={(gif) => {
-                                sendGif(gif);
-                                setGifOpen(false);
-                            }}
-                            onClose={closeGifs}
-                        />
-                        :
-                        null
-                }
                 {gifsOn ? <button type={'button'} data-gif-toggle={true} className={classNames(styles['send'], styles['gif-button'], { [styles['active']]: gifOpen })} onClick={() => setGifOpen((value) => !value)} title={'Send a GIF'}>GIF</button> : null}
                 <input
                     className={styles['input']}

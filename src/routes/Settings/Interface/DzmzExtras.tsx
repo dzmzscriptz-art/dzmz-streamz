@@ -5,31 +5,8 @@ import { playWhoosh } from 'stremio/common/sfx';
 import { Group, Row } from '../components';
 import GiphyKey from './GiphyKey';
 import UnsplashKey from './UnsplashKey';
-import { useAddonUpdateLog } from 'stremio/common/addonUpdates';
 
 const COUNTDOWNS = [3, 5, 10, 15].map((seconds) => ({ value: String(seconds), label: `${seconds} seconds` }));
-
-// add-ons pull their own updates (with what the last check did)
-const AddonUpdatesRow = ({ on, onToggle }: { on: boolean, onToggle: () => void }) => {
-    const log = useAddonUpdateLog();
-    const ago = (at: number) => {
-        const minutes = Math.round((Date.now() - at) / 60000);
-        return minutes < 1 ? 'just now' : minutes < 60 ? `${minutes} min ago` : `${Math.round(minutes / 60)} h ago`;
-    };
-    const last = log ?
-        ` Last check ${ago(log.at)}: ${log.updated.length > 0 ? `updated ${log.updated.map((item) => `${item.name} (${item.from} → ${item.to})`).join(', ')}` : `${log.checked} add-on${log.checked === 1 ? '' : 's'} already up to date`}${log.failed > 0 ? `, ${log.failed} could not be reached` : ''}.`
-        :
-        '';
-    return (
-        <Row
-            rowId={'extrasAddonUpdates'}
-            label={'Update add-ons automatically'}
-            description={`Checks your add-ons for new versions when the app starts and every 6 hours, and updates them for you.${on ? last : ''}`}
-        >
-            <Toggle aria-label={'Update add-ons automatically'} checked={on} onClick={onToggle} />
-        </Row>
-    );
-};
 
 const DzmzExtras = () => {
     const extras = useExtras();
@@ -124,7 +101,6 @@ const DzmzExtras = () => {
                 <Toggle aria-label={'Watch Party room wallpapers'} checked={extras.partyWallpapers !== false} onClick={() => setExtras({ partyWallpapers: extras.partyWallpapers === false })} />
             </Row>
             {extras.partyWallpapers !== false ? <UnsplashKey /> : null}
-            <AddonUpdatesRow on={extras.addonAutoUpdate !== false} onToggle={() => setExtras({ addonAutoUpdate: extras.addonAutoUpdate === false })} />
             <Row
                 rowId={'extrasCapture'}
                 label={'Screenshot and GIF maker'}

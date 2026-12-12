@@ -6,7 +6,7 @@ import { MainNavBars } from 'stremio/components';
 import { searchAll, type MetaPreview } from 'stremio/common/cinemeta';
 import { addToWheel, clearWheel, removeFromWheel, useWheel, type WheelItem } from 'stremio/common/wheel';
 import { useCore } from 'stremio/core';
-import { useModelState } from 'stremio/common';
+import { useModelState, withCoreSuspender } from 'stremio/common';
 import { countAction } from 'stremio/common/stats';
 import { playChime, playTick } from 'stremio/common/sfx';
 import styles from './Wheel.less';
@@ -329,4 +329,5 @@ const Wheel = () => {
     );
 };
 
-export default Wheel;
+// its own loading boundary, so waiting for the Library never blanks the whole app
+export default withCoreSuspender(Wheel);

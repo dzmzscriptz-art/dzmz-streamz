@@ -25,7 +25,6 @@ export type Extras = {
     soundtrack: boolean,
     partyGifs: boolean,
     partyWallpapers: boolean,
-    addonAutoUpdate: boolean,
 };
 
 const store = createLocalStore<Extras>('dzmz-extras', {
@@ -44,7 +43,6 @@ const store = createLocalStore<Extras>('dzmz-extras', {
     soundtrack: true,
     partyGifs: true,
     partyWallpapers: true,
-    addonAutoUpdate: true,
 });
 
 export const getExtras = store.get;

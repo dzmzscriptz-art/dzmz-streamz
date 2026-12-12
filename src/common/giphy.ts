@@ -39,7 +39,7 @@ const toGif = (entry: any): Gif | null => {
 };
 
 const ask = async (path: string, key: string, offset = 0): Promise<Gif[]> => {
-    const response = await fetch(`https://api.giphy.com/v1/gifs/${path}${path.includes('?') ? '&' : '?'}api_key=${encodeURIComponent(key)}&limit=30&offset=${offset}&rating=pg-13&bundle=messaging_non_clips`);
+    const response = await fetch(`https://api.giphy.com/v1/gifs/${path}${path.includes('?') ? '&' : '?'}api_key=${encodeURIComponent(key)}&limit=30&offset=${offset}&rating=pg-13`);
     if (response.status === 401 || response.status === 403) throw new Error('GIPHY did not accept the key - check it in Settings');
     if (response.status === 429) throw new Error('GIPHY limit reached (100 searches an hour) - try again later');
     if (!response.ok) throw new Error(`GIPHY answered ${response.status}`);

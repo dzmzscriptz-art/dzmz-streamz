@@ -106,6 +106,7 @@ const GifPicker = ({ onPick, onClose }: { onPick: (gif: Gif) => void, onClose: (
                                 onChange={(event) => setQuery(event.target.value)}
                                 onKeyDown={(event) => {
                                     stop(event);
+                                    if (event.key === 'Enter') event.preventDefault();
                                     if (event.key === 'Escape') onClose();
                                 }}
                                 onKeyUp={stop}
