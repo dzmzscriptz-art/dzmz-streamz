@@ -229,6 +229,22 @@ const PauseCast = ({ type, id, title, paused }: { type: string, id: string, titl
     const [cast, setCast] = useState<CastMember[] | null>(null);
     const [person, setPerson] = useState<CastMember | null>(null);
     const [credits, setCredits] = useState<{ id: string, type: string, name: string, poster: string | null }[] | null>(null);
+    // minimized to a small button (remembered, so it stays out of the way on later pauses)
+    const [minimized, setMinimized] = useState(() => {
+        try {
+            return localStorage.getItem('dzmz-cast-minimized') === '1';
+        } catch {
+            return false;
+        }
+    });
+    const minimize = (value: boolean) => {
+        setMinimized(value);
+        try {
+            localStorage.setItem('dzmz-cast-minimized', value ? '1' : '0');
+        } catch {
+            // only a preference
+        }
+    };
 
     // only after a short pause, so a quick pause/play does not flash it
     useEffect(() => {
@@ -263,8 +279,16 @@ const PauseCast = ({ type, id, title, paused }: { type: string, id: string, titl
     }, [person, id]);
 
     if (!show) return null;
+    if (minimized) {
+        return (
+            <button type={'button'} className={styles['cast-pill']} onClick={() => minimize(false)} onMouseMove={(event) => event.stopPropagation()} title={'Show the cast'}>
+                👥 Cast
+            </button>
+        );
+    }
     return (
         <div className={styles['cast-panel']} onMouseMove={(event) => event.stopPropagation()}>
+            <button type={'button'} className={styles['cast-minimize']} onClick={() => minimize(true)} title={'Minimize'}>–</button>
             {
                 person ?
                     <>
