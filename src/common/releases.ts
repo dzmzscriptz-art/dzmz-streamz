@@ -1,160 +1,340 @@
-import { createLocalStore } from './localStore';
-
-// "In theaters" / "Coming soon" lists, from TMDB (The Movie Database).
-// The key is your own free TMDB key (Settings); it stays on this PC.
-
-const keyStore = createLocalStore<string>('dzmz-tmdb-key', '');
-export const useTmdbKey = keyStore.use;
-export const getTmdbKey = keyStore.get;
-export const setTmdbKey = (key: string) => keyStore.set(key.trim());
+// "In theaters" / "Coming soon" lists. No key needed; they refresh by themselves.
+// - movies: Wikipedia's "List of American films of <year>" (theatrical release dates),
+//   matched to Stremio's movie catalog (Cinemeta) for the poster and the details page
+// - shows: TVmaze's free TV schedule (series and season premieres)
 
 export type Release = {
-    id: string, // IMDb id (tt…) when TMDB knows it, else "tmdb:movie:123"
-    tmdbUrl: string,
+    id: string, // IMDb id (tt…) when found, else "search:<name>"
     type: 'movie' | 'series',
     name: string,
     poster: string | null,
     rating: string | null,
     genres: string[],
-    released: string | null,
-};
-export type TheatersData = { boxOffice: Release[], recent: Release[] };
-export type SoonData = { soon: Release[] };
-
-const GENRES: Record<number, string> = {
-    28: 'Action', 12: 'Adventure', 16: 'Animation', 35: 'Comedy', 80: 'Crime', 99: 'Documentary', 18: 'Drama',
-    10751: 'Family', 14: 'Fantasy', 36: 'History', 27: 'Horror', 10402: 'Music', 9648: 'Mystery', 10749: 'Romance',
-    878: 'Sci-Fi', 10770: 'TV Movie', 53: 'Thriller', 10752: 'War', 37: 'Western', 10759: 'Action', 10762: 'Kids',
-    10763: 'News', 10764: 'Reality', 10765: 'Sci-Fi', 10766: 'Soap', 10767: 'Talk', 10768: 'War',
+    released: string | null, // YYYY-MM-DD
+    note?: string, // "Season 2", network…
 };
 
-const region = () => {
-    const match = /-([A-Z]{2})\b/.exec(navigator.language || '');
-    return match ? match[1] : 'US';
-};
+const CINEMETA = 'https://v3-cinemeta.strem.io';
+const MONTHS_FULL = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
+
+const pad = (value: number) => String(value).padStart(2, '0');
 const day = (offset: number) => {
     const date = new Date(Date.now() + offset * 86400000);
-    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// v3 "API Key" or the long "API Read Access Token" both work
-const ask = async (path: string, params: Record<string, string> = {}, key = getTmdbKey()) => {
-    if (!key) throw new Error('no TMDB key');
-    const query = new URLSearchParams({ language: 'en-US', ...params });
-    const bearer = key.startsWith('eyJ');
-    if (!bearer) query.set('api_key', key);
-    const response = await fetch(`https://api.themoviedb.org/3${path}?${query.toString()}`, bearer ? { headers: { Authorization: `Bearer ${key}` } } : undefined);
-    if (response.status === 401) throw new Error('TMDB did not accept the key - check it in Settings');
-    if (response.status === 429) throw new Error('TMDB is busy - try again in a minute');
-    if (!response.ok) throw new Error(`TMDB answered ${response.status}`);
-    return response.json();
-};
-export const testTmdbKey = (key: string) => ask('/configuration', {}, key.trim()).then(() => true as const, (error) => (error instanceof Error ? error.message : String(error)));
-
-const pages = async (path: string, params: Record<string, string>, count: number) => {
-    const all: any[] = [];
-    for (let page = 1; page <= count; page++) {
-        const json = await ask(path, { ...params, page: String(page) });
-        all.push(...(Array.isArray(json?.results) ? json.results : []));
-        if (!json || page >= (json.total_pages ?? 1)) break;
+// ---------- small saved caches (so the panel opens instantly and lists refresh by themselves)
+const readCache = <T>(key: string, maxAge: number): T | null => {
+    try {
+        const saved = JSON.parse(localStorage.getItem(key) || 'null');
+        return saved && Date.now() - saved.at < maxAge ? saved.data as T : null;
+    } catch {
+        return null;
     }
-    return all;
+};
+const writeCache = (key: string, data: unknown) => {
+    try {
+        localStorage.setItem(key, JSON.stringify({ at: Date.now(), data }));
+    } catch {
+        // full storage: just don't keep it
+    }
+};
+export const cacheAge = (kind: 'theaters' | 'soon-movies' | 'soon-shows') => {
+    try {
+        const saved = JSON.parse(localStorage.getItem(`dzmz-releases-${kind}`) || 'null');
+        return saved && typeof saved.at === 'number' ? saved.at as number : null;
+    } catch {
+        return null;
+    }
 };
 
-const toRelease = (raw: any, type: 'movie' | 'series'): Release | null => {
-    if (!raw || typeof raw.id !== 'number') return null;
-    const name = type === 'movie' ? raw.title : raw.name;
-    if (typeof name !== 'string' || !name) return null;
-    const date = type === 'movie' ? raw.release_date : raw.first_air_date;
-    return {
-        id: `tmdb:${type}:${raw.id}`,
-        tmdbUrl: `https://www.themoviedb.org/${type === 'movie' ? 'movie' : 'tv'}/${raw.id}`,
-        type,
-        name,
-        poster: typeof raw.poster_path === 'string' ? `https://image.tmdb.org/t/p/w342${raw.poster_path}` : null,
-        rating: typeof raw.vote_average === 'number' && raw.vote_count >= 20 ? raw.vote_average.toFixed(1) : null,
-        genres: (Array.isArray(raw.genre_ids) ? raw.genre_ids : []).map((id: number) => GENRES[id]).filter(Boolean).slice(0, 3),
-        released: typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null,
-    };
-};
+// ---------- Wikipedia: theatrical release lists
+type Listed = { name: string, date: string };
 
-// the app's pages use IMDb ids, so look them up (a few at a time)
-const imdbIds = new Map<string, string | null>();
-const addImdbIds = async (items: Release[]) => {
-    let next = 0;
-    const worker = async () => {
-        while (next < items.length) {
-            const item = items[next++];
-            const [, type, tmdbId] = item.id.split(':');
-            const cacheKey = `${type}:${tmdbId}`;
-            if (!imdbIds.has(cacheKey)) {
-                try {
-                    const json = await ask(`/${type === 'movie' ? 'movie' : 'tv'}/${tmdbId}/external_ids`);
-                    imdbIds.set(cacheKey, typeof json?.imdb_id === 'string' && /^tt\d+$/.test(json.imdb_id) ? json.imdb_id : null);
-                } catch {
-                    imdbIds.set(cacheKey, null);
-                }
+const monthOf = (text: string) => {
+    const letters = text.replace(/[^A-Za-z]/g, '').toUpperCase();
+    if (letters.length < 3) return null;
+    const index = MONTHS_FULL.findIndex((month) => month === letters || (letters.length >= 3 && letters.length <= 4 && month.startsWith(letters)));
+    return index >= 0 ? index + 1 : null;
+};
+const cleanText = (element: Element | null | undefined) => (element?.textContent ?? '').replace(/\[[^\]]*\]/g, '').replace(/\s+/g, ' ').trim();
+
+// reads a wiki table, repeating cells that span several rows
+const tableRows = (table: HTMLTableElement) => {
+    const rows: Element[][] = [];
+    let carry: ({ cell: Element, left: number } | undefined)[] = [];
+    Array.from(table.rows).forEach((tr) => {
+        const row: Element[] = [];
+        const next: typeof carry = [];
+        let col = 0;
+        const fillCarried = () => {
+            while (carry[col] && carry[col]!.left > 0) {
+                row[col] = carry[col]!.cell;
+                next[col] = carry[col]!.left > 1 ? { cell: carry[col]!.cell, left: carry[col]!.left - 1 } : undefined;
+                col++;
             }
-            const imdb = imdbIds.get(cacheKey);
-            if (imdb) item.id = imdb;
-        }
-    };
-    await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
+        };
+        Array.from(tr.cells).forEach((cell) => {
+            fillCarried();
+            const span = Math.max(1, Math.min(20, parseInt(cell.getAttribute('colspan') || '1', 10) || 1));
+            const down = Math.max(1, Math.min(200, parseInt(cell.getAttribute('rowspan') || '1', 10) || 1));
+            for (let i = 0; i < span; i++) {
+                row[col] = cell;
+                if (down > 1) next[col] = { cell, left: down - 1 };
+                col++;
+            }
+        });
+        fillCarried();
+        carry = next;
+        rows.push(row);
+    });
+    return rows;
+};
+
+const parseYearPage = (html: string, year: number): Listed[] => {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const found: Listed[] = [];
+    Array.from(doc.querySelectorAll('table.wikitable')).forEach((table) => {
+        tableRows(table as HTMLTableElement).forEach((row) => {
+            let month: number | null = null;
+            let date: number | null = null;
+            let name: string | null = null;
+            const seen = new Set<Element>();
+            row.forEach((cell) => {
+                if (!cell || seen.has(cell)) return;
+                seen.add(cell);
+                const text = cleanText(cell);
+                const both = /^([A-Za-z]{3,9})\.?\s+(\d{1,2})$/.exec(text);
+                if (both && monthOf(both[1])) {
+                    month = month ?? monthOf(both[1]);
+                    date = date ?? Number(both[2]);
+                    return;
+                }
+                if (month === null && cell.querySelector('i') === null && monthOf(text)) {
+                    month = monthOf(text);
+                    return;
+                }
+                if (date === null && /^\d{1,2}$/.test(text)) {
+                    date = Number(text);
+                    return;
+                }
+                if (name === null && cell.tagName === 'TD') {
+                    const italic = cell.querySelector('i');
+                    const title = cleanText(italic);
+                    if (title.length > 0 && title.length < 120) name = title;
+                }
+            });
+            if (name && month && date && date >= 1 && date <= 31) found.push({ name, date: `${year}-${pad(month)}-${pad(date)}` });
+        });
+    });
+    const unique = new Map<string, Listed>();
+    found.forEach((item) => {
+        const key = `${item.name.toLowerCase()}|${item.date}`;
+        if (!unique.has(key)) unique.set(key, item);
+    });
+    return Array.from(unique.values());
+};
+
+const loadYear = async (year: number): Promise<Listed[]> => {
+    const key = `dzmz-releases-wiki-${year}`;
+    const cached = readCache<Listed[]>(key, 12 * 60 * 60 * 1000);
+    if (cached) return cached;
+    const page = `List_of_American_films_of_${year}`;
+    const response = await fetch(`https://en.wikipedia.org/w/api.php?action=parse&page=${page}&prop=text&format=json&formatversion=2&redirects=1&origin=*`);
+    if (!response.ok) throw new Error(`Wikipedia answered ${response.status}`);
+    const json = await response.json();
+    if (json?.error) return [];
+    const html = typeof json?.parse?.text === 'string' ? json.parse.text : '';
+    const items = parseYearPage(html, year);
+    writeCache(key, items);
     return items;
 };
 
-const unique = (items: (Release | null)[]) => {
-    const seen = new Set<string>();
-    return items.filter((item): item is Release => item !== null && !seen.has(item.id) && Boolean(seen.add(item.id)));
+// ---------- Cinemeta: poster, IMDb id, rating for a movie title
+type Match = { id: string, poster: string | null, rating: string | null, genres: string[] } | null;
+const normalize = (text: string) => text.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, ' ').trim();
+const matchCacheKey = 'dzmz-releases-matches';
+let matches: Record<string, { at: number, match: Match }> | null = null;
+const loadMatches = () => {
+    if (matches) return matches;
+    try {
+        matches = JSON.parse(localStorage.getItem(matchCacheKey) || '{}') || {};
+    } catch {
+        matches = {};
+    }
+    return matches!;
+};
+const saveMatches = () => {
+    try {
+        const all = loadMatches();
+        const keys = Object.keys(all).sort((a, b) => all[b].at - all[a].at).slice(0, 600);
+        const kept: typeof all = {};
+        keys.forEach((key) => {
+            kept[key] = all[key];
+        });
+        matches = kept;
+        localStorage.setItem(matchCacheKey, JSON.stringify(kept));
+    } catch {
+        // just don't keep it
+    }
 };
 
-const cache: Record<string, { at: number, data: any }> = {};
-
-export function loadReleases(kind: 'theaters'): Promise<TheatersData>;
-export function loadReleases(kind: 'soon'): Promise<SoonData>;
-export async function loadReleases(kind: 'theaters' | 'soon'): Promise<any> {
-    const known = cache[kind];
-    if (known && Date.now() - known.at < 60 * 60 * 1000) return known.data;
-    let data: any;
-    if (kind === 'theaters') {
-        // what's playing in theaters in your country now, most popular first
-        const playing = unique((await pages('/movie/now_playing', { region: region() }, 3)).map((raw) => toRelease(raw, 'movie')))
-            .filter((item) => item.poster);
-        const top = playing.slice(0, 12);
-        const rest = playing.slice(12, 60);
-        await addImdbIds([...top, ...rest]);
-        data = { boxOffice: top, recent: rest };
-    } else {
-        const tomorrow = day(1);
-        const [movies, shows] = await Promise.all([
-            pages('/discover/movie', {
-                region: region(),
-                'release_date.gte': tomorrow,
-                'release_date.lte': day(365),
-                with_release_type: '2|3',
-                sort_by: 'popularity.desc',
-            }, 3),
-            pages('/discover/tv', {
-                'first_air_date.gte': tomorrow,
-                'first_air_date.lte': day(365),
-                sort_by: 'popularity.desc',
-                with_original_language: 'en',
-            }, 2),
-        ]);
-        const soon = unique([
-            ...movies.slice(0, 55).map((raw) => toRelease(raw, 'movie')),
-            ...shows.slice(0, 30).map((raw) => toRelease(raw, 'series')),
-        ]).filter((item) => item.poster && (!item.released || item.released >= tomorrow));
-        soon.sort((a, b) => (a.released || '9999').localeCompare(b.released || '9999'));
-        await addImdbIds(soon);
-        data = { soon };
+const findMovie = async (name: string, year: number): Promise<Match> => {
+    const key = `${normalize(name)}|${year}`;
+    const known = loadMatches()[key];
+    // found: keep 30 days; not found yet (new announcements): look again after a day
+    if (known && Date.now() - known.at < (known.match ? 30 : 1) * 86400000) return known.match;
+    let match: Match = null;
+    try {
+        const response = await fetch(`${CINEMETA}/catalog/movie/top/search=${encodeURIComponent(name)}.json`);
+        const json = response.ok ? await response.json() : null;
+        const metas: any[] = Array.isArray(json?.metas) ? json.metas : [];
+        const yearOf = (meta: any) => Number(String(meta?.releaseInfo ?? meta?.year ?? '').slice(0, 4)) || null;
+        const target = normalize(name);
+        const close = (meta: any) => {
+            const metaYear = yearOf(meta);
+            return metaYear === null || Math.abs(metaYear - year) <= 1;
+        };
+        const best = metas.find((meta) => normalize(String(meta?.name ?? '')) === target && close(meta)) ??
+            metas.find((meta) => normalize(String(meta?.name ?? '')).startsWith(target) && yearOf(meta) === year);
+        if (best && typeof best.id === 'string' && /^tt\d+$/.test(best.id)) {
+            match = {
+                id: best.id,
+                poster: typeof best.poster === 'string' ? best.poster : `https://images.metahub.space/poster/medium/${best.id}/img`,
+                rating: typeof best.imdbRating === 'string' && best.imdbRating ? best.imdbRating : null,
+                genres: Array.isArray(best.genres) ? best.genres.filter((genre: any) => typeof genre === 'string').slice(0, 3)
+                    : Array.isArray(best.genre) ? best.genre.filter((genre: any) => typeof genre === 'string').slice(0, 3) : [],
+            };
+        }
+    } catch {
+        return null; // try again next time
     }
-    cache[kind] = { at: Date.now(), data };
-    return data;
-}
+    loadMatches()[key] = { at: Date.now(), match };
+    return match;
+};
 
+const toMovies = async (listed: Listed[]): Promise<Release[]> => {
+    const out: Release[] = new Array(listed.length);
+    let next = 0;
+    const worker = async () => {
+        while (next < listed.length) {
+            const index = next++;
+            const item = listed[index];
+            const match = await findMovie(item.name, Number(item.date.slice(0, 4)));
+            out[index] = {
+                id: match ? match.id : `search:${item.name}`,
+                type: 'movie',
+                name: item.name,
+                poster: match ? match.poster : null,
+                rating: match ? match.rating : null,
+                genres: match ? match.genres : [],
+                released: item.date,
+            };
+        }
+    };
+    await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
+    saveMatches();
+    const seen = new Set<string>();
+    return out.filter((item) => item && !seen.has(item.id) && Boolean(seen.add(item.id)));
+};
+
+// ---------- the lists
+
+// movies that opened in US theaters in the last 5 weeks, newest first
+export const loadTheaters = async (): Promise<Release[]> => {
+    const cached = readCache<Release[]>('dzmz-releases-theaters', 6 * 60 * 60 * 1000);
+    if (cached) return cached;
+    const today = day(0);
+    const from = day(-35);
+    const thisYear = new Date().getFullYear();
+    const years = from.slice(0, 4) === String(thisYear) ? [thisYear] : [thisYear - 1, thisYear];
+    const listed = (await Promise.all(years.map(loadYear))).flat()
+        .filter((item) => item.date >= from && item.date <= today)
+        .sort((a, b) => b.date.localeCompare(a.date));
+    if (listed.length === 0) throw new Error('Wikipedia had no recent releases');
+    const items = await toMovies(listed.slice(0, 60));
+    writeCache('dzmz-releases-theaters', items);
+    return items;
+};
+
+// movies opening in US theaters in the next year, soonest first
+export const loadSoonMovies = async (): Promise<Release[]> => {
+    const cached = readCache<Release[]>('dzmz-releases-soon-movies', 6 * 60 * 60 * 1000);
+    if (cached) return cached;
+    const tomorrow = day(1);
+    const until = day(365);
+    const thisYear = new Date().getFullYear();
+    const lists = await Promise.all([loadYear(thisYear), loadYear(thisYear + 1).catch(() => [] as Listed[])]);
+    const listed = lists.flat()
+        .filter((item) => item.date >= tomorrow && item.date <= until)
+        .sort((a, b) => a.date.localeCompare(b.date));
+    if (listed.length === 0) throw new Error('Wikipedia had no upcoming releases');
+    const items = await toMovies(listed.slice(0, 90));
+    writeCache('dzmz-releases-soon-movies', items);
+    return items;
+};
+
+// TVmaze: series premieres and new seasons in the next 3 weeks (US TV + streaming)
+const SKIP_TYPES = new Set(['News', 'Talk Show', 'Sports', 'Variety', 'Award Show', 'Panel Show', 'Game Show']);
+const tvmaze = async (url: string) => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+        const response = await fetch(url);
+        if (response.status === 429) {
+            await wait(2500);
+            continue;
+        }
+        if (!response.ok) throw new Error(`TVmaze answered ${response.status}`);
+        return response.json();
+    }
+    throw new Error('TVmaze is busy - try again in a minute');
+};
+export const loadSoonShows = async (): Promise<Release[]> => {
+    const cached = readCache<Release[]>('dzmz-releases-soon-shows', 12 * 60 * 60 * 1000);
+    if (cached) return cached;
+    const byShow = new Map<number, Release>();
+    const take = (episode: any) => {
+        const show = episode?.show ?? episode?._embedded?.show;
+        if (!show || typeof show.id !== 'number' || typeof show.name !== 'string') return;
+        if (episode.number !== 1 || typeof episode.airdate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(episode.airdate)) return;
+        if (show.language && show.language !== 'English') return;
+        if (SKIP_TYPES.has(show.type)) return;
+        if ((show.weight ?? 0) < 55) return;
+        if (byShow.has(show.id) && byShow.get(show.id)!.released! <= episode.airdate) return;
+        const imdb = show.externals && typeof show.externals.imdb === 'string' && /^tt\d+$/.test(show.externals.imdb) ? show.externals.imdb : null;
+        const network = show.network?.name ?? show.webChannel?.name ?? null;
+        const season = typeof episode.season === 'number' ? episode.season : 1;
+        byShow.set(show.id, {
+            id: imdb ?? `search:${show.name}`,
+            type: 'series',
+            name: show.name,
+            poster: show.image?.medium ?? show.image?.original ?? null,
+            rating: typeof show.rating?.average === 'number' ? show.rating.average.toFixed(1) : null,
+            genres: Array.isArray(show.genres) ? show.genres.slice(0, 3) : [],
+            released: episode.airdate,
+            note: [season > 1 ? `Season ${season}` : 'New show', network].filter(Boolean).join(' · '),
+        });
+    };
+    // TVmaze allows about 20 requests per 10 seconds, so go gently
+    for (let offset = 1; offset <= 21; offset++) {
+        const date = day(offset);
+        const [tv, web] = await Promise.all([
+            tvmaze(`https://api.tvmaze.com/schedule?country=US&date=${date}`).catch(() => []),
+            tvmaze(`https://api.tvmaze.com/schedule/web?date=${date}`).catch(() => []),
+        ]);
+        (Array.isArray(tv) ? tv : []).forEach(take);
+        (Array.isArray(web) ? web : []).forEach(take);
+        await wait(1100);
+    }
+    const items = Array.from(byShow.values()).filter((item) => item.poster)
+        .sort((a, b) => (a.released || '').localeCompare(b.released || ''));
+    if (items.length > 0) writeCache('dzmz-releases-soon-shows', items);
+    return items;
+};
+
+// ---------- labels
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-// "Dec 19", "Mar 2027", "2027"
+// "Dec 19", "Feb 1, 2027"
 export const releaseLabel = (released: string | null) => {
     if (!released) return 'Date TBA';
     const [year, month, date] = released.split('-').map(Number);
@@ -175,4 +355,15 @@ export const countdown = (released: string | null) => {
     if (days === 1) return 'tomorrow';
     if (days < 60) return `in ${days} days`;
     return null;
+};
+// "this week" / "2 weeks ago" for theater releases
+export const openedLabel = (released: string | null) => {
+    if (!released || released.length !== 10) return '';
+    const [year, month, date] = released.split('-').map(Number);
+    const today = new Date();
+    const start = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+    const days = Math.round((start - new Date(year, month - 1, date).getTime()) / 86400000);
+    if (days <= 0) return 'out today';
+    if (days < 7) return 'new this week';
+    return `out ${Math.floor(days / 7)} wk${days >= 14 ? 's' : ''}`;
 };

@@ -5,7 +5,6 @@ import { playWhoosh } from 'stremio/common/sfx';
 import { Group, Row } from '../components';
 import GiphyKey from './GiphyKey';
 import UnsplashKey from './UnsplashKey';
-import TmdbKey from './TmdbKey';
 
 const COUNTDOWNS = [3, 5, 10, 15].map((seconds) => ({ value: String(seconds), label: `${seconds} seconds` }));
 
@@ -102,7 +101,6 @@ const DzmzExtras = () => {
                 <Toggle aria-label={'Watch Party room wallpapers'} checked={extras.partyWallpapers !== false} onClick={() => setExtras({ partyWallpapers: extras.partyWallpapers === false })} />
             </Row>
             {extras.partyWallpapers !== false ? <UnsplashKey /> : null}
-            <TmdbKey />
             <Row
                 rowId={'extrasCapture'}
                 label={'Screenshot and GIF maker'}
