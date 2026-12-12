@@ -72,22 +72,10 @@ const DzmzExtras = () => {
             <Row
                 rowId={'extrasCreditsRec'}
                 label={'Suggest a movie at the end credits'}
-                description={'When a movie reaches its end credits, they shrink to the top right corner and a movie like the one you just watched is suggested.'}
+                description={'When a movie reaches its end credits, they shrink to the top right corner and a movie like the one you just watched is suggested. To catch the exact start of the credits, the app looks at the picture and subtitles in the background from halfway through the movie, and remembers it.'}
             >
                 <Toggle aria-label={'Suggest a movie at the end credits'} checked={extras.creditsRec !== false} onClick={() => setExtras({ creditsRec: extras.creditsRec === false })} />
             </Row>
-            {
-                extras.creditsRec !== false ?
-                    <Row
-                        rowId={'extrasCreditsDetect'}
-                        label={'Find exactly where the credits start'}
-                        description={'From halfway through a movie, the app looks at the picture and the subtitles in the background to find the exact start of the end credits, and remembers it. Off: the suggestion comes up in the last few minutes instead.'}
-                    >
-                        <Toggle aria-label={'Find exactly where the credits start'} checked={extras.creditsDetect !== false} onClick={() => setExtras({ creditsDetect: extras.creditsDetect === false })} />
-                    </Row>
-                    :
-                    null
-            }
             <Row
                 rowId={'extrasCapture'}
                 label={'Screenshot and GIF maker'}
