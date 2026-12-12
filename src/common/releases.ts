@@ -49,8 +49,10 @@ export const cacheAge = (kind: 'theaters' | 'soon-movies' | 'soon-shows') => {
     }
 };
 
+import { pageImage } from './posterFallback';
+
 // ---------- Wikipedia: theatrical release lists
-type Listed = { name: string, date: string };
+type Listed = { name: string, date: string, wiki?: string };
 
 const monthOf = (text: string) => {
     const letters = text.replace(/[^A-Za-z]/g, '').toUpperCase();
@@ -100,6 +102,7 @@ const parseYearPage = (html: string, year: number): Listed[] => {
             let month: number | null = null;
             let date: number | null = null;
             let name: string | null = null;
+            let wiki: string | null = null;
             const seen = new Set<Element>();
             row.forEach((cell) => {
                 if (!cell || seen.has(cell)) return;
@@ -122,10 +125,22 @@ const parseYearPage = (html: string, year: number): Listed[] => {
                 if (name === null && cell.tagName === 'TD') {
                     const italic = cell.querySelector('i');
                     const title = cleanText(italic);
-                    if (title.length > 0 && title.length < 120) name = title;
+                    if (title.length > 0 && title.length < 120) {
+                        name = title;
+                        // the movie's own Wikipedia page (for its poster), unless it has none yet (red link)
+                        const link = italic?.querySelector('a[href^="/wiki/"]') ?? cell.querySelector('a[href^="/wiki/"]');
+                        const href = link?.getAttribute('href') ?? '';
+                        if (href && !/redlink=1|[?&]action=edit/.test(href)) {
+                            try {
+                                wiki = decodeURIComponent(href.replace(/^\/wiki\//, '').split('#')[0]).replace(/_/g, ' ');
+                            } catch {
+                                wiki = null;
+                            }
+                        }
+                    }
                 }
             });
-            if (name && month && date && date >= 1 && date <= 31) found.push({ name, date: `${year}-${pad(month)}-${pad(date)}` });
+            if (name && month && date && date >= 1 && date <= 31) found.push({ name, date: `${year}-${pad(month)}-${pad(date)}`, ...(wiki ? { wiki } : {}) });
         });
     });
     const unique = new Map<string, Listed>();
@@ -137,7 +152,7 @@ const parseYearPage = (html: string, year: number): Listed[] => {
 };
 
 const loadYear = async (year: number): Promise<Listed[]> => {
-    const key = `dzmz-releases-wiki-${year}`;
+    const key = `dzmz-releases-wiki2-${year}`;
     const cached = readCache<Listed[]>(key, 12 * 60 * 60 * 1000);
     if (cached) return cached;
     const page = `List_of_American_films_of_${year}`;
@@ -222,11 +237,14 @@ const toMovies = async (listed: Listed[]): Promise<Release[]> => {
             const index = next++;
             const item = listed[index];
             const match = await findMovie(item.name, Number(item.date.slice(0, 4)));
+            // not in Stremio's catalog yet: use the poster from the movie's Wikipedia page
+            let poster = match ? match.poster : null;
+            if (!poster && item.wiki) poster = await pageImage(item.wiki).catch(() => null);
             out[index] = {
                 id: match ? match.id : `search:${item.name}`,
                 type: 'movie',
                 name: item.name,
-                poster: match ? match.poster : null,
+                poster,
                 rating: match ? match.rating : null,
                 genres: match ? match.genres : [],
                 released: item.date,
@@ -243,7 +261,7 @@ const toMovies = async (listed: Listed[]): Promise<Release[]> => {
 
 // movies that opened in US theaters in the last 5 weeks, newest first
 export const loadTheaters = async (): Promise<Release[]> => {
-    const cached = readCache<Release[]>('dzmz-releases-theaters', 6 * 60 * 60 * 1000);
+    const cached = readCache<Release[]>('dzmz-releases-theaters2', 6 * 60 * 60 * 1000);
     if (cached) return cached;
     const today = day(0);
     const from = day(-35);
@@ -254,13 +272,13 @@ export const loadTheaters = async (): Promise<Release[]> => {
         .sort((a, b) => b.date.localeCompare(a.date));
     if (listed.length === 0) throw new Error('Wikipedia had no recent releases');
     const items = await toMovies(listed.slice(0, 60));
-    writeCache('dzmz-releases-theaters', items);
+    writeCache('dzmz-releases-theaters2', items);
     return items;
 };
 
 // movies opening in US theaters in the next year, soonest first
 export const loadSoonMovies = async (): Promise<Release[]> => {
-    const cached = readCache<Release[]>('dzmz-releases-soon-movies', 6 * 60 * 60 * 1000);
+    const cached = readCache<Release[]>('dzmz-releases-soon-movies2', 6 * 60 * 60 * 1000);
     if (cached) return cached;
     const tomorrow = day(1);
     const until = day(365);
@@ -271,7 +289,7 @@ export const loadSoonMovies = async (): Promise<Release[]> => {
         .sort((a, b) => a.date.localeCompare(b.date));
     if (listed.length === 0) throw new Error('Wikipedia had no upcoming releases');
     const items = await toMovies(listed.slice(0, 90));
-    writeCache('dzmz-releases-soon-movies', items);
+    writeCache('dzmz-releases-soon-movies2', items);
     return items;
 };
 

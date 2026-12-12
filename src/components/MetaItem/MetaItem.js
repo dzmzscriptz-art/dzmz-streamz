@@ -11,6 +11,7 @@ const { default: Icon } = require('@stremio/stremio-icons/react');
 const { default: ActionMenu } = require('stremio/components/ActionMenu');
 const { default: Button } = require('stremio/components/Button');
 const { default: Image } = require('stremio/components/Image');
+const { findPoster } = require('stremio/common/posterFallback');
 const Multiselect = require('stremio/components/Multiselect');
 const { default: WatchedBadge } = require('stremio/components/WatchedBadge');
 const useBinaryState = require('stremio/common/useBinaryState');
@@ -29,6 +30,29 @@ const MetaItem = React.memo(({ className, type, name, poster, posterShape, poste
     const href = React.useMemo(() => {
         return typeof customHref === 'string' ? customHref : getMetaDetailsHref(deepLinks);
     }, [customHref, deepLinks]);
+    // DZMZ: no poster, or it won't load -> look for one elsewhere (TVmaze, Wikipedia, AniList...)
+    const [foundPoster, setFoundPoster] = React.useState(null);
+    const lookedUp = React.useRef(false);
+    const titleRef = React.useMemo(() => {
+        const match = typeof href === 'string' ? href.match(/#\/(?:metadetails|detail)\/([^/?]+)\/([^/?]+)/) : null;
+        return match ? { type: decodeURIComponent(match[1]), id: decodeURIComponent(match[2]) } : null;
+    }, [href]);
+    const lookForPoster = React.useCallback(() => {
+        if (lookedUp.current || titleRef === null) return;
+        lookedUp.current = true;
+        findPoster(titleRef.id, titleRef.type, typeof name === 'string' ? name : null, typeof artwork.src === 'string' ? artwork.src : null)
+            .then((url) => {
+                if (url) setFoundPoster(url);
+            })
+            .catch(() => undefined);
+    }, [titleRef, name, artwork.src]);
+    React.useEffect(() => {
+        setFoundPoster(null);
+        lookedUp.current = false;
+    }, [artwork.src, titleRef?.id]);
+    React.useEffect(() => {
+        if (typeof artwork.src !== 'string' || artwork.src.length === 0) lookForPoster();
+    }, [artwork.src, lookForPoster]);
     const metaItemOnClick = React.useCallback((event) => {
         if (typeof props.onClick === 'function') {
             props.onClick(event);
@@ -132,9 +156,10 @@ const MetaItem = React.memo(({ className, type, name, poster, posterShape, poste
                     <div className={styles['poster-image-layer']}>
                         <Image
                             className={styles['poster-image']}
-                            src={artwork.src}
+                            src={foundPoster || artwork.src}
                             alt={' '}
                             renderFallback={renderPosterFallback}
+                            onError={foundPoster ? undefined : lookForPoster}
                         />
                         {
                             live ?
