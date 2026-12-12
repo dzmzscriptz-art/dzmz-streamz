@@ -127,6 +127,9 @@ const handler = (req, res) => {
     if ((req.url || '').startsWith('/dzmz/skip?')) {
         return skipHandler(req, res);
     }
+    if ((req.url || '').startsWith('/dzmz/credits?')) {
+        return creditsHandler(req, res);
+    }
     if ((req.url || '').startsWith('/dzmz/imdb-similar?')) {
         return similarHandler(req, res);
     }
@@ -735,6 +738,128 @@ const runFfmpeg = (args, timeoutMs) => new Promise((resolve, reject) => {
         else reject(new Error(`ffmpeg failed: ${errors.trim().split('\n').pop() || code}`));
     });
 });
+
+// ---------- finding where a movie's end credits start, by looking at the picture ----------
+// Tiny frames (64x36) from the last part of the movie: credits are mostly dark with little
+// colour (white text on black). The start is where that begins and keeps going to the end.
+const CREDITS_W = 64;
+const CREDITS_H = 36;
+const grabTinyFrame = (url, seconds) => new Promise((resolve) => {
+    const pathMod = require('path');
+    const bin = findFfmpeg();
+    let child;
+    const chunks = [];
+    try {
+        child = require('child_process').spawn(bin, [
+            '-hide_banner', '-loglevel', 'error', '-nostdin',
+            '-ss', seconds.toFixed(2), '-i', url,
+            '-frames:v', '1', '-an', '-sn',
+            '-vf', `scale=${CREDITS_W}:${CREDITS_H}`, '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1',
+        ], { cwd: bin === 'ffmpeg' ? undefined : pathMod.dirname(bin), windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch (_) {
+        return resolve(null);
+    }
+    const timer = setTimeout(() => child.kill(), 20000);
+    child.stdout.on('data', (chunk) => chunks.push(chunk));
+    child.on('error', () => {
+        clearTimeout(timer);
+        resolve(null);
+    });
+    child.on('close', () => {
+        clearTimeout(timer);
+        const frame = Buffer.concat(chunks);
+        resolve(frame.length >= CREDITS_W * CREDITS_H * 3 ? frame : null);
+    });
+});
+const creditsLike = (frame) => {
+    const pixels = CREDITS_W * CREDITS_H;
+    let dark = 0;
+    let colour = 0;
+    for (let index = 0; index < pixels; index++) {
+        const r = frame[index * 3];
+        const g = frame[index * 3 + 1];
+        const b = frame[index * 3 + 2];
+        const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        if (luma < 40) dark++;
+        colour += (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
+    }
+    return dark / pixels >= 0.72 && colour / pixels < 0.12;
+};
+const runLimitedServer = async (jobs, limit) => {
+    const results = new Array(jobs.length);
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(limit, jobs.length) }, async () => {
+        while (next < jobs.length) {
+            const index = next++;
+            results[index] = await jobs[index]();
+        }
+    }));
+    return results;
+};
+const creditsCache = new Map();
+const findCreditsStart = async (url, durationSec) => {
+    const from = Math.max(durationSec * 0.7, durationSec - 25 * 60);
+    const to = durationSec - 8;
+    const times = [];
+    for (let t = from; t <= to; t += 12) times.push(t);
+    const looks = await runLimitedServer(times.map((t) => async () => {
+        const frame = await grabTinyFrame(url, t);
+        return frame === null ? null : creditsLike(frame);
+    }), 4);
+    const known = looks.filter((value) => value !== null).length;
+    if (known < times.length * 0.5) throw new Error('could not read enough of the video');
+    // the earliest point from which almost every frame to the end looks like credits: at least
+    // 85%, and never more than ~25 seconds in a row of normal movie picture (a dark scene
+    // shortly before the credits must not count as the start)
+    let like = 0;
+    let total = 0;
+    let streak = 0;
+    let worstStreak = 0;
+    let start = -1;
+    for (let index = times.length - 1; index >= 0; index--) {
+        if (looks[index] === null) continue;
+        total++;
+        if (looks[index]) {
+            like++;
+            streak = 0;
+        } else {
+            streak++;
+            worstStreak = Math.max(worstStreak, streak);
+        }
+        if (worstStreak > 2) break;
+        if (looks[index] && like / total >= 0.85 && (times[times.length - 1] - times[index]) >= 45) start = index;
+    }
+    if (start < 0) return null;
+    // narrow it down between the last movie-looking frame and the first credits-looking one
+    let low = start > 0 ? times[start - 1] : times[start] - 12;
+    let high = times[start];
+    const fine = [];
+    for (let t = low + 3; t < high; t += 3) fine.push(t);
+    const fineLooks = await runLimitedServer(fine.map((t) => () => grabTinyFrame(url, t).then((frame) => frame !== null && creditsLike(frame))), 4);
+    const firstFine = fineLooks.findIndex(Boolean);
+    if (firstFine >= 0) high = fine[firstFine];
+    return Math.round(high * 1000);
+};
+const creditsHandler = async (req, res) => {
+    const json = (status, body) => send(res, status, JSON.stringify(body), { 'content-type': 'application/json' });
+    if (req.headers['x-dzmz'] !== '1') return json(403, { error: 'forbidden' });
+    const params = new URL(req.url, 'http://localhost').searchParams;
+    const url = params.get('url') || '';
+    const durationMs = Number(params.get('duration'));
+    if (!/^https?:\/\//i.test(url) || !Number.isFinite(durationMs) || durationMs < 20 * 60 * 1000) return json(400, { error: 'bad request' });
+    const key = `${url}|${Math.round(durationMs / 1000)}`;
+    let job = creditsCache.get(key);
+    if (!job) {
+        job = findCreditsStart(url, durationMs / 1000);
+        creditsCache.set(key, job);
+        job.catch(() => creditsCache.delete(key));
+    }
+    try {
+        return json(200, { start: await job });
+    } catch (error) {
+        return json(502, { error: error && error.message ? error.message : String(error) });
+    }
+};
 
 const grabFrames = async (body) => {
     const fsMod = require('fs');
