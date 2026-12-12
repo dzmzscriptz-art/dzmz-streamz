@@ -1,0 +1,68 @@
+# Posts each app update to a Discord channel.
+# Setup (once): in the GitHub repo, Settings > Secrets and variables > Actions >
+# New repository secret, name DISCORD_WEBHOOK, value = the Discord webhook link.
+# A commit whose message contains [skip discord] is not posted.
+name: Discord update post
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Post to Discord
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          COMMITS: ${{ toJson(github.event.commits) }}
+        run: |
+          if [ -z "$DISCORD_WEBHOOK" ]; then echo "No DISCORD_WEBHOOK secret yet - skipping."; exit 0; fi
+          export VERSION_NUMBER=$(git rev-list --count HEAD)
+          node <<'SCRIPT'
+          const commits = JSON.parse(process.env.COMMITS || '[]');
+          const lines = [];
+          for (const commit of commits) {
+              const message = String(commit.message || '');
+              if (/\[skip discord\]/i.test(message)) continue;
+              // the first line is the update note; a long one is split at ";"
+              const first = message.split('\n')[0].trim();
+              for (const part of first.split(/;\s+/)) {
+                  const text = part.trim().replace(/^[a-z]/, (c) => c.toUpperCase());
+                  if (!text) continue;
+                  const icon = /\b(fix|fixed|fixes|bug|broken|crash|error)\b/i.test(text) ? '🐛'
+                      : /\b(ui|look|style|color|colour|theme|icon|layout|design)\b/i.test(text) ? '🎨'
+                      : /\b(remove|removed|get rid)\b/i.test(text) ? '🗑️'
+                      : '✨';
+                  lines.push(`${icon} ${text}`);
+              }
+          }
+          if (lines.length === 0) { console.log('Nothing to post.'); process.exit(0); }
+          const kinds = new Set(lines.map((line) => line.split(' ')[0]));
+          const headline = kinds.size === 1 && kinds.has('🐛') ? 'Bug fixes'
+              : kinds.has('🐛') && kinds.has('🎨') && kinds.size === 2 ? 'Bug & UI fixes'
+              : kinds.has('✨') && kinds.has('🐛') ? 'New stuff + bug fixes'
+              : kinds.has('🎨') && kinds.size === 1 ? 'UI update'
+              : 'New update';
+          let description = lines.join('\n');
+          if (description.length > 3800) description = description.slice(0, 3800) + '\n…';
+          const body = {
+              username: 'DZMZ STREAMZ',
+              embeds: [{
+                  title: `🎬 DZMZ STREAMZ v1.${process.env.VERSION_NUMBER} - ${headline}`,
+                  description,
+                  color: 0x5fe3ee,
+                  footer: { text: 'Open the app and it updates by itself' },
+                  timestamp: new Date().toISOString(),
+              }],
+          };
+          fetch(process.env.DISCORD_WEBHOOK, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+              .then(async (response) => {
+                  if (!response.ok) { console.error('Discord answered', response.status, await response.text()); process.exit(1); }
+                  console.log('Posted to Discord.');
+              })
+              .catch((error) => { console.error(error); process.exit(1); });
+          SCRIPT
