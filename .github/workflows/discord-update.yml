@@ -76,7 +76,13 @@ jobs:
               : topics.length === 1 ? topics[0]
               : topics.length === 2 ? `${topics[0]} + ${topics[1]}`
               : `${topics[0]}, ${topics[1]} + more`;
+          // no title written: a single change is its own title
+          const plain = lines.map((line) => line.replace(/^\S+\s/, ''));
+          const named = plain.length === 2 ? `${plain[0]} + ${plain[1]}` : plain.length > 2 ? `${plain[0]}, ${plain[1]} + more` : plain[0];
+          const single = named && named.length <= 70 ? named : null;
+          const preferNamed = lines.length > 0 && topics.length === 0;
           const headline = custom
+              || (single && (lines.length === 1 || preferNamed) ? single : null)
               || (subject ?
                   (onlyFixes ? `${subject} ${icons.has('🐛') ? 'fixes' : 'UI tweaks'}` : `${subject} update${hasFixes ? ' & fixes' : ''}`)
                   :
