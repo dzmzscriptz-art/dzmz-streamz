@@ -1,7 +1,7 @@
 import { createLocalStore } from './localStore';
 
 // Watch stats recorded by DZMZ STREAMZ on this device (from the first day this
-// version is used). They feed the Stats tab: Wrapped, achievements and streaks.
+// version is used). They feed the Stats tab: Wrapped and streaks.
 
 export type TitleStats = {
     id: string,
@@ -24,7 +24,7 @@ export type Stats = {
     genres: Record<string, number>,             // genre -> seconds
     finished: Record<string, number>,           // video id -> time finished
     counters: { swipes: number, likes: number, spins: number },
-    achievements: Record<string, number>,       // id -> unlocked at
+    achievements: Record<string, number>,       // no longer used (achievements were removed)
 };
 
 const EMPTY: Stats = {
@@ -48,41 +48,8 @@ export const dayKey = (date: Date = new Date()) => {
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
 
-// ------------------------------------------------------------------ achievements
-
-export type Achievement = {
-    id: string,
-    icon: string,
-    name: string,
-    description: string,
-    check: (stats: Stats, extra: { streak: number, favorites: number }) => boolean,
-};
-
-const titlesWithGenre = (stats: Stats, genre: string) => Object.values(stats.titles)
-    .filter((title) => title.seconds >= 600 && title.genres.some((g) => g.toLowerCase() === genre.toLowerCase())).length;
+// how long was watched in total (used by Wrapped)
 const totalSeconds = (stats: Stats) => Object.values(stats.days).reduce((sum, seconds) => sum + seconds, 0);
-const maxDay = (record: Record<string, number>) => Object.values(record).reduce((max, value) => Math.max(max, value), 0);
-
-export const ACHIEVEMENTS: Achievement[] = [
-    { id: 'first', icon: '🎬', name: 'Lights, Camera…', description: 'Watch your first title', check: (s) => Object.values(s.titles).some((t) => t.seconds >= 60) },
-    { id: 'binge', icon: '📺', name: 'Binge Master', description: 'Finish 10 episodes in one day', check: (s) => maxDay(s.episodesByDay) >= 10 },
-    { id: 'night-owl', icon: '🦉', name: 'Night Owl', description: 'Watch something past 3 AM', check: (s) => s.hours[3] + s.hours[4] >= 300 },
-    { id: 'early-bird', icon: '🌅', name: 'Early Bird', description: 'Watch something between 5 and 8 AM', check: (s) => s.hours[5] + s.hours[6] + s.hours[7] >= 300 },
-    { id: 'marathon', icon: '🏃', name: 'Marathon', description: 'Watch 5 hours in a single day', check: (s) => maxDay(s.days) >= 5 * 3600 },
-    { id: 'horror', icon: '👻', name: 'Horror Survivor', description: 'Watch 20 horror titles', check: (s) => titlesWithGenre(s, 'Horror') >= 20 },
-    { id: 'comedy', icon: '😂', name: 'Class Clown', description: 'Watch 20 comedies', check: (s) => titlesWithGenre(s, 'Comedy') >= 20 },
-    { id: 'action', icon: '💥', name: 'Adrenaline Junkie', description: 'Watch 20 action titles', check: (s) => titlesWithGenre(s, 'Action') >= 20 },
-    { id: 'scifi', icon: '🚀', name: 'Space Cadet', description: 'Watch 10 sci-fi titles', check: (s) => titlesWithGenre(s, 'Sci-Fi') >= 10 },
-    { id: 'romance', icon: '💘', name: 'Hopeless Romantic', description: 'Watch 10 romance titles', check: (s) => titlesWithGenre(s, 'Romance') >= 10 },
-    { id: 'explorer', icon: '🧭', name: 'Genre Explorer', description: 'Watch titles from 10 different genres', check: (s) => Object.keys(s.genres).filter((g) => s.genres[g] >= 600).length >= 10 },
-    { id: 'hours-10', icon: '⏱️', name: 'Getting Comfy', description: 'Watch 10 hours in total', check: (s) => totalSeconds(s) >= 10 * 3600 },
-    { id: 'hours-100', icon: '🛋️', name: 'Couch Legend', description: 'Watch 100 hours in total', check: (s) => totalSeconds(s) >= 100 * 3600 },
-    { id: 'streak-3', icon: '🔥', name: 'On Fire', description: 'Watch 3 days in a row', check: (_s, e) => e.streak >= 3 },
-    { id: 'streak-7', icon: '🔥', name: 'Week Warrior', description: 'Watch 7 days in a row', check: (_s, e) => e.streak >= 7 },
-    { id: 'streak-30', icon: '🌋', name: 'Unstoppable', description: 'Watch 30 days in a row', check: (_s, e) => e.streak >= 30 },
-    { id: 'collector', icon: '⭐', name: 'Collector', description: 'Save 25 favorites', check: (_s, e) => e.favorites >= 25 },
-    { id: 'spinner', icon: '🎡', name: 'Wheel Spinner', description: 'Spin the wheel 10 times', check: (s) => s.counters.spins >= 10 },
-];
 
 export const getStreak = (stats: Stats, minimumSeconds = 300) => {
     const day = new Date();
@@ -94,31 +61,6 @@ export const getStreak = (stats: Stats, minimumSeconds = 300) => {
         day.setDate(day.getDate() - 1);
     }
     return streak;
-};
-
-export const ACHIEVEMENT_EVENT = 'dzmz-achievement-unlocked';
-
-const favoritesCount = () => {
-    try {
-        const stored = JSON.parse(localStorage.getItem('dzmz-favorites') ?? '[]');
-        return Array.isArray(stored) ? stored.length : 0;
-    } catch {
-        return 0;
-    }
-};
-
-// unlocks anything newly earned and announces it (the pop-up listens for this)
-export const checkAchievements = (stats: Stats): Stats => {
-    const extra = { streak: getStreak(stats), favorites: favoritesCount() };
-    const unlocked = ACHIEVEMENTS.filter((achievement) => !stats.achievements[achievement.id] && achievement.check(stats, extra));
-    if (unlocked.length === 0) return stats;
-    const now = Date.now();
-    const next = { ...stats, achievements: { ...stats.achievements } };
-    unlocked.forEach((achievement) => {
-        next.achievements[achievement.id] = now;
-        window.dispatchEvent(new CustomEvent(ACHIEVEMENT_EVENT, { detail: achievement.id }));
-    });
-    return next;
 };
 
 // ------------------------------------------------------------------ recording
@@ -158,7 +100,7 @@ export const recordWatch = (title: TitleInfo, seconds: number) => {
                 },
             },
         };
-        return checkAchievements(next);
+        return next;
     });
 };
 
@@ -182,12 +124,12 @@ export const recordFinished = (title: TitleInfo, videoId: string) => {
                 [title.id]: { ...previous, episodes: previous.episodes + (isEpisode ? 1 : 0), completed: true },
             } : current.titles,
         };
-        return checkAchievements(next);
+        return next;
     });
 };
 
 export const countAction = (counter: keyof Stats['counters']) => {
-    store.set((current) => checkAchievements({
+    store.set((current) => ({
         ...current,
         counters: { ...EMPTY.counters, ...current.counters, [counter]: (current.counters?.[counter] ?? 0) + 1 },
     }));

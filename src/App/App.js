@@ -4,7 +4,7 @@ require('spatial-navigation-polyfill');
 const React = require('react');
 const { useTranslation } = require('react-i18next');
 const { useNavigate, useLocation, createPath } = require('react-router');
-const { IntroSplash, AchievementToast } = require('stremio/components/DzmzExtras');
+const { IntroSplash } = require('stremio/components/DzmzExtras');
 const { FriendsService, FriendNotices, RecommendMenu } = require('stremio/components/Friends');
 const { default: themes } = require('stremio/themes');
 
@@ -276,7 +276,6 @@ const App = () => {
                                         gamepadModalOpen && <GamepadModal onClose={closeGamepadModal}/>
                                     }
                                     <IntroSplash />
-                                    <AchievementToast />
                                     <FriendsService />
                                     <FriendNotices />
                                     <RecommendMenu />

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import classNames from 'classnames';
 import { MainNavBars } from 'stremio/components';
-import { ACHIEVEMENTS, getStreak, resetStats, useStats, wrappedSummary } from 'stremio/common/stats';
+import { getStreak, resetStats, useStats, wrappedSummary } from 'stremio/common/stats';
 import styles from './Stats.less';
 
 const useCountUp = (value: number, duration = 1200, key: unknown = null) => {
@@ -33,7 +33,6 @@ const Stats = () => {
     const [resetArmed, setResetArmed] = React.useState(false);
     const streak = getStreak(stats);
     const [card, setCard] = useState(0);
-    const unlocked = ACHIEVEMENTS.filter(({ id }) => stats.achievements[id]).length;
     const hasData = summary.totalSeconds >= 60;
 
     const totalHours = useCountUp(summary.yearSeconds / 3600, 1400, card);
@@ -151,23 +150,6 @@ const Stats = () => {
                                 Your Wrapped builds up as you watch. Play something and come back!
                             </div>
                     }
-                </section>
-
-                <section className={styles['section']}>
-                    <div className={styles['section-title']}>Achievements <span className={styles['count']}>{unlocked} / {ACHIEVEMENTS.length}</span></div>
-                    <div className={styles['badges']}>
-                        {ACHIEVEMENTS.map((achievement) => {
-                            const at = stats.achievements[achievement.id];
-                            return (
-                                <div key={achievement.id} className={classNames(styles['badge'], { [styles['unlocked']]: !!at })} title={achievement.description}>
-                                    <div className={styles['badge-icon']}>{at ? achievement.icon : '🔒'}</div>
-                                    <div className={styles['badge-name']}>{achievement.name}</div>
-                                    <div className={styles['badge-text']}>{achievement.description}</div>
-                                    {at ? <div className={styles['badge-date']}>Unlocked {new Date(at).toLocaleDateString()}</div> : null}
-                                </div>
-                            );
-                        })}
-                    </div>
                 </section>
 
                 <div className={styles['footer']}>
