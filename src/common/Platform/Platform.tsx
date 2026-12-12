@@ -1,6 +1,7 @@
 import React, { createContext, useContext } from 'react';
 import { name, isMobile } from './device';
 import useShell from './shell/useShell';
+import { openLink } from '../noLeavingPage';
 
 interface PlatformContext {
     name: string;
@@ -23,7 +24,7 @@ const PlatformProvider = ({ children }: Props) => {
             // opens the site straight away (no "you are leaving Stremio" page); only web links
             const { protocol } = new URL(url);
             if (protocol !== 'https:' && protocol !== 'http:') return;
-            window.open(url, '_blank');
+            openLink(url);
         } catch (e) {
             console.error('Failed to parse external url:', e);
         }

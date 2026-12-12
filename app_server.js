@@ -130,6 +130,9 @@ const handler = (req, res) => {
     if ((req.url || '').startsWith('/dzmz/credits?')) {
         return creditsHandler(req, res);
     }
+    if ((req.url || '').split('?')[0] === '/dzmz/open') {
+        return openLinkHandler(req, res);
+    }
     if ((req.url || '').startsWith('/dzmz/imdb-similar?')) {
         return similarHandler(req, res);
     }
@@ -639,6 +642,36 @@ const readBody = (req, limit) => new Promise((resolve, reject) => {
     req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
     req.on('error', reject);
 });
+
+// opens a web link in the normal browser. Stremio's window sends links outside its own short
+// list through its "It seems you are leaving Stremio" page; this skips that.
+const openLinkHandler = async (req, res) => {
+    const json = (status, body) => send(res, status, JSON.stringify(body), { 'content-type': 'application/json' });
+    // only the app itself (a custom header means other websites cannot send this)
+    if (req.method !== 'POST' || req.headers['x-dzmz'] !== '1') return json(403, { error: 'forbidden' });
+    let link;
+    try {
+        const body = JSON.parse(await readBody(req, 16 * 1024));
+        link = new URL(String(body.url || ''));
+    } catch (_) {
+        return json(400, { error: 'bad link' });
+    }
+    if (link.protocol !== 'https:' && link.protocol !== 'http:') return json(400, { error: 'only web links' });
+    const address = link.toString();
+    try {
+        const { spawn } = require('child_process');
+        const child = process.platform === 'win32' ?
+            // no command shell involved: the link is passed as one plain argument
+            spawn('rundll32.exe', ['url.dll,FileProtocolHandler', address], { detached: true, stdio: 'ignore', windowsHide: true })
+            :
+            spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [address], { detached: true, stdio: 'ignore' });
+        child.on('error', () => undefined);
+        child.unref();
+        return json(200, { ok: true });
+    } catch (error) {
+        return json(500, { error: error && error.message ? error.message : String(error) });
+    }
+};
 
 const shotsPostHandler = async (req, res) => {
     const fsMod = require('fs');
