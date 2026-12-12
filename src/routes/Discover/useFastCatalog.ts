@@ -27,7 +27,7 @@ type Options = {
     genre: string | null,
 };
 
-type Stream = { key: string, url: (skip: number) => string, skip: number, done: boolean };
+type Stream = { key: string, url: (skip: number) => string, skip: number, done: boolean, ids: Set<string> };
 
 const toPreview = (meta: any, type: string): MetaPreview | null => {
     if (!meta || typeof meta.id !== 'string') return null;
@@ -114,11 +114,19 @@ const loadImdbList = async (id: string, type: string): Promise<{ items: any[], s
     if (!plan) throw new Error(`IMDb: ${reason}`);
     const [backupType, catalog, limit] = plan;
     const genreExtra = genreList ? [`genre=${encodeURIComponent(genreList[2])}`] : [];
-    const pages = await runLimited(Array.from({ length: Math.ceil(limit / PAGE_SIZE) }, (_, index) => () =>
-        fetchPage(catalogUrl(backupType, catalog, [...genreExtra, ...(index > 0 ? [`skip=${index * PAGE_SIZE}`] : [])]), backupType).catch(() => [])
-    ), PARALLEL);
+    // page by page, each one starting right after the last title received
     const seen = new Set<string>();
-    const items = pages.flat().filter((meta) => !seen.has(meta.id) && Boolean(seen.add(meta.id))).slice(0, limit);
+    const items: MetaPreview[] = [];
+    let skip = 0;
+    while (items.length < limit) {
+        const page = await fetchPage(catalogUrl(backupType, catalog, [...genreExtra, ...(skip > 0 ? [`skip=${skip}`] : [])]), backupType).catch(() => null);
+        if (!page || page.length === 0) break;
+        const fresh = page.filter((meta) => !seen.has(meta.id) && Boolean(seen.add(meta.id)));
+        if (fresh.length === 0) break;
+        items.push(...fresh);
+        skip += page.length;
+    }
+    items.splice(limit);
     if (items.length === 0) throw new Error(`IMDb: ${reason}`);
     return { items: items.map((meta) => ({ ...meta, type: meta.type || type })), source: 'Cinemeta backup' };
 };
@@ -140,6 +148,7 @@ const buildStreams = ({ list, type, from, to, genre: wantedGenre }: Options): St
         url: (skip) => catalogUrl(type, id, withSkip(extras, skip)),
         skip: 0,
         done: false,
+        ids: new Set<string>(),
     });
     const yearStreams = () => {
         const maxYear = new Date().getFullYear() + 1;
@@ -197,31 +206,27 @@ const useFastCatalog = (options: Options) => {
         const current = state.current;
         const open = current.streams.filter((stream) => !stream.done);
         if (open.length === 0) return 0;
-        const tasks: (() => Promise<{ stream: Stream, page: number, metas: MetaPreview[] | null }>)[] = [];
-        open.forEach((stream) => {
-            for (let page = 0; page < pagesPerStream; page++) {
-                const skip = stream.skip + page * PAGE_SIZE;
-                tasks.push(() => fetchPage(stream.url(skip), type).catch(() => null).then((metas) => ({ stream, page, metas })));
-            }
-        });
-        const loaded = await runLimited(tasks, PARALLEL);
-        if (state.current.key !== roundKey) return 0;
-        // pages after one that failed are dropped for now: the failed one is asked for again next time
-        const results: { stream: Stream, page: number, metas: MetaPreview[] }[] = [];
-        open.forEach((stream) => {
-            const pages = loaded.filter((result) => result.stream === stream).sort((a, b) => a.page - b.page);
-            let goodPages = 0;
-            for (const result of pages) {
-                if (result.metas === null) break;
-                results.push({ stream, page: result.page, metas: result.metas });
-                goodPages++;
-                if (result.metas.length < PAGE_SIZE) {
+        // each list gives its next page(s) in order. Stremio's lists don't always send 100 titles
+        // a page, so the next page starts right after the last title received, and a list only
+        // ends when a page comes back empty (or with nothing new)
+        const loadStream = async (stream: Stream) => {
+            const pages: { stream: Stream, page: number, metas: MetaPreview[] }[] = [];
+            for (let page = 0; page < pagesPerStream && !stream.done; page++) {
+                const metas = await fetchPage(stream.url(stream.skip), type).catch(() => null);
+                if (metas === null) break; // could not load: asked for again next time
+                if (metas.length === 0 || metas.every((meta) => stream.ids.has(meta.id))) {
                     stream.done = true;
                     break;
                 }
+                metas.forEach((meta) => stream.ids.add(meta.id));
+                stream.skip += metas.length;
+                pages.push({ stream, page, metas });
             }
-            stream.skip += goodPages * PAGE_SIZE;
-        });
+            return pages;
+        };
+        const loaded = await runLimited(open.map((stream) => () => loadStream(stream)), PARALLEL);
+        if (state.current.key !== roundKey) return 0;
+        const results = loaded.flat();
         const mixed: MetaPreview[] = [];
         const columns = results.sort((a, b) => a.page - b.page).map((result) => result.metas);
         const longest = Math.max(0, ...columns.map((column) => column.length));
