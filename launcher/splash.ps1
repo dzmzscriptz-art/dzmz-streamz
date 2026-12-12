@@ -23,11 +23,17 @@ Add-Type -AssemblyName System.Drawing
 $accent = [System.Drawing.Color]::FromArgb(255, 0, 229, 255)
 $pink = [System.Drawing.Color]::FromArgb(255, 255, 43, 214)
 
+$cardColor = [System.Drawing.Color]::FromArgb(255, 14, 13, 26)
+$edgeColor = [System.Drawing.Color]::FromArgb(255, 46, 43, 72)
+$textColor = [System.Drawing.Color]::FromArgb(255, 196, 198, 214)
+
 $form = New-Object System.Windows.Forms.Form
 $form.FormBorderStyle = 'None'
 $form.StartPosition = 'CenterScreen'
-$form.Size = New-Object System.Drawing.Size(440, 150)
-$form.BackColor = [System.Drawing.Color]::FromArgb(255, 12, 10, 24)
+$form.Size = New-Object System.Drawing.Size(460, 190)
+$form.BackColor = $cardColor
+# smoother drawing (no flicker while the bar moves)
+try { $form.GetType().GetProperty('DoubleBuffered', [System.Reflection.BindingFlags]'Instance,NonPublic').SetValue($form, $true, $null) } catch { }
 $form.TopMost = $true
 # invisible until it has drawn itself (no white flash)
 $form.Opacity = 0
@@ -38,12 +44,53 @@ if (Test-Path $iconPath) {
     try { $form.Icon = New-Object System.Drawing.Icon($iconPath) } catch { }
 }
 
-# thin neon frame
+# the app logo (read into memory so the file is never locked while an update copies files)
+$script:logo = $null
+$logoPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'assets\images\logo.png'
+try {
+    if (Test-Path $logoPath) {
+        $script:logoStream = New-Object System.IO.MemoryStream(, [System.IO.File]::ReadAllBytes($logoPath))
+        $script:logo = [System.Drawing.Image]::FromStream($script:logoStream)
+    }
+} catch { $script:logo = $null }
+# where the logo is drawn (x, y, width); the height follows the logo's shape
+$script:logoBox = @(115, 22, 230)
+
+# rounded corners
+function New-RoundPath([int]$w, [int]$h, [int]$r) {
+    $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $d = $r * 2
+    $path.AddArc(0, 0, $d, $d, 180, 90)
+    $path.AddArc($w - $d - 1, 0, $d, $d, 270, 90)
+    $path.AddArc($w - $d - 1, $h - $d - 1, $d, $d, 0, 90)
+    $path.AddArc(0, $h - $d - 1, $d, $d, 90, 90)
+    $path.CloseFigure()
+    return $path
+}
+function Set-Round {
+    if ($script:covering) { $form.Region = $null; return }
+    try { $form.Region = New-Object System.Drawing.Region((New-RoundPath $form.Width $form.Height 16)) } catch { }
+}
+
+# card: logo, soft accent line on top, thin edge
 $form.Add_Paint({
     param($sender, $e)
+    $g = $e.Graphics
+    $g.SmoothingMode = 'AntiAlias'
+    $g.InterpolationMode = 'HighQualityBicubic'
+    if ($script:logo) {
+        $lw = [int]$script:logoBox[2]
+        $lh = [int]($lw * $script:logo.Height / $script:logo.Width)
+        $g.DrawImage($script:logo, [int]$script:logoBox[0], [int]$script:logoBox[1], $lw, $lh)
+    }
     if ($script:covering) { return }
-    $pen = New-Object System.Drawing.Pen($accent, 2)
-    $e.Graphics.DrawRectangle($pen, 1, 1, $sender.Width - 3, $sender.Height - 3)
+    $glow = New-Object System.Drawing.Drawing2D.LinearGradientBrush((New-Object System.Drawing.Rectangle(0, 0, $sender.Width, 3)), $pink, $accent, 0.0)
+    $g.FillRectangle($glow, 18, 0, $sender.Width - 36, 2)
+    $glow.Dispose()
+    $pen = New-Object System.Drawing.Pen($edgeColor, 1)
+    $edge = New-RoundPath $sender.Width $sender.Height 16
+    $g.DrawPath($pen, $edge)
+    $edge.Dispose()
     $pen.Dispose()
 })
 
@@ -53,23 +100,26 @@ $title.Font = New-Object System.Drawing.Font('Segoe UI', 20, [System.Drawing.Fon
 $title.ForeColor = $pink
 $title.AutoSize = $false
 $title.TextAlign = 'MiddleCenter'
-$title.SetBounds(0, 18, 440, 42)
+$title.BackColor = $cardColor
+$title.SetBounds(0, 26, 460, 50)
+$title.Visible = -not $script:logo
 $form.Controls.Add($title)
 
 $status = New-Object System.Windows.Forms.Label
 $status.Text = 'Starting...'
-$status.Font = New-Object System.Drawing.Font('Segoe UI', 11)
-$status.ForeColor = [System.Drawing.Color]::FromArgb(255, 225, 225, 240)
+$status.Font = New-Object System.Drawing.Font('Segoe UI', 10)
+$status.ForeColor = $textColor
+$status.BackColor = $cardColor
 $status.AutoSize = $false
 $status.TextAlign = 'MiddleCenter'
-$status.SetBounds(10, 66, 420, 28)
+$status.SetBounds(20, 134, 420, 24)
 $form.Controls.Add($status)
 
 # progress bar that really fills: each step has a range, and long steps (install, build)
 # fill over the time they took last time on this PC, slowing down near the end of the range
 $bar = New-Object System.Windows.Forms.PictureBox
-$bar.SetBounds(40, 106, 360, 10)
-$bar.BackColor = [System.Drawing.Color]::FromArgb(255, 30, 26, 52)
+$bar.SetBounds(50, 112, 360, 6)
+$bar.BackColor = [System.Drawing.Color]::FromArgb(255, 34, 32, 54)
 $form.Controls.Add($bar)
 $script:shown = 0.0     # what the bar shows now (0-100)
 $script:target = 0.0    # where it is heading
@@ -149,17 +199,19 @@ function New-Button($text, $x) {
     $b = New-Object System.Windows.Forms.Button
     $b.Text = $text
     $b.FlatStyle = 'Flat'
-    $b.FlatAppearance.BorderColor = $accent
+    $b.FlatAppearance.BorderColor = $edgeColor
+    $b.FlatAppearance.MouseOverBackColor = [System.Drawing.Color]::FromArgb(255, 40, 37, 66)
     $b.ForeColor = [System.Drawing.Color]::White
-    $b.BackColor = [System.Drawing.Color]::FromArgb(255, 24, 20, 44)
-    $b.Font = New-Object System.Drawing.Font('Segoe UI', 10, [System.Drawing.FontStyle]::Bold)
-    $b.SetBounds($x, 172, 150, 34)
+    $b.BackColor = [System.Drawing.Color]::FromArgb(255, 28, 26, 46)
+    $b.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 10)
+    $b.Cursor = [System.Windows.Forms.Cursors]::Hand
+    $b.SetBounds($x, 204, 150, 34)
     $b.Visible = $false
     $form.Controls.Add($b)
     return $b
 }
-$copyButton = New-Button 'Copy log' 60
-$closeButton = New-Button 'Close' 230
+$copyButton = New-Button 'Copy log' 72
+$closeButton = New-Button 'Close' 238
 $closeButton.Add_Click({ $form.Close() })
 function Copy-Log {
     $parts = @("DZMZ STREAMZ log - $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')", "Problem: $($status.Text)", '')
@@ -182,11 +234,12 @@ $copyButton.Add_Click({ if (Copy-Log) { $copyButton.Text = 'Copied!' } else { $c
 # while an update installs/builds: the newest output line, small, at the bottom, plus "Copy log"
 $codeLine = New-Object System.Windows.Forms.Label
 $codeLine.Font = New-Object System.Drawing.Font('Consolas', 8)
-$codeLine.ForeColor = [System.Drawing.Color]::FromArgb(255, 120, 200, 220)
-$codeLine.BackColor = [System.Drawing.Color]::FromArgb(255, 6, 5, 14)
+$codeLine.ForeColor = [System.Drawing.Color]::FromArgb(255, 120, 124, 150)
+$codeLine.BackColor = [System.Drawing.Color]::FromArgb(255, 9, 9, 18)
 $codeLine.AutoSize = $false
 $codeLine.AutoEllipsis = $true
-$codeLine.SetBounds(12, 128, 416, 18)
+$codeLine.Padding = New-Object System.Windows.Forms.Padding(6, 2, 6, 0)
+$codeLine.SetBounds(20, 170, 420, 20)
 $codeLine.Visible = $false
 $form.Controls.Add($codeLine)
 
@@ -196,8 +249,10 @@ $copyLink.Font = New-Object System.Drawing.Font('Segoe UI', 8)
 $copyLink.LinkColor = $accent
 $copyLink.ActiveLinkColor = $pink
 $copyLink.AutoSize = $false
+$copyLink.BackColor = $cardColor
+$copyLink.LinkBehavior = 'HoverUnderline'
 $copyLink.TextAlign = 'MiddleRight'
-$copyLink.SetBounds(320, 150, 108, 18)
+$copyLink.SetBounds(332, 194, 108, 20)
 $copyLink.Visible = $false
 $copyLink.Add_LinkClicked({ if (Copy-Log) { $copyLink.Text = 'Copied!' } else { $copyLink.Text = 'Copy failed' } })
 $form.Controls.Add($copyLink)
@@ -208,7 +263,8 @@ function Set-UpdateMode($on) {
     $codeLine.Visible = $on
     $copyLink.Visible = $on
     $copyLink.Text = 'Copy log'
-    if ($on) { $form.Height = 176 } else { $form.Height = 150 }
+    if ($on) { $form.Height = 224 } else { $form.Height = 190 }
+    Set-Round
     $form.Invalidate()
 }
 
@@ -233,14 +289,15 @@ function Enter-ErrorMode($lines) {
     $script:errorMode = $true
     $script:logPaths = @($lines | Select-Object -Skip 2)
     $form.TopMost = $false
-    $form.Size = New-Object System.Drawing.Size(440, 230)
+    $form.Size = New-Object System.Drawing.Size(460, 256)
     $bar.Visible = $false
     $status.ForeColor = $red
     $status.Font = New-Object System.Drawing.Font('Segoe UI', 10)
-    $status.SetBounds(20, 66, 400, 96)
+    $status.SetBounds(24, 100, 412, 92)
     $status.Text = $lines[1]
     $copyButton.Visible = $true
     $closeButton.Visible = $true
+    Set-Round
     $form.Invalidate()
     $form.Activate()
 }
@@ -249,14 +306,15 @@ function Enter-ErrorMode($lines) {
 function Exit-ErrorMode {
     $script:errorMode = $false
     $form.TopMost = $true
-    $form.Size = New-Object System.Drawing.Size(440, 150)
+    $form.Size = New-Object System.Drawing.Size(460, 190)
     $copyButton.Visible = $false
     $copyButton.Text = 'Copy log'
     $closeButton.Visible = $false
-    $status.ForeColor = [System.Drawing.Color]::FromArgb(255, 225, 225, 240)
-    $status.Font = New-Object System.Drawing.Font('Segoe UI', 11)
-    $status.SetBounds(10, 66, 420, 28)
+    $status.ForeColor = $textColor
+    $status.Font = New-Object System.Drawing.Font('Segoe UI', 10)
+    $status.SetBounds(20, 134, 420, 24)
     $bar.Visible = $true
+    Set-Round
     $form.Invalidate()
 }
 
@@ -283,10 +341,14 @@ function Enter-Cover($rectText) {
     # (like Discord/Spotify), so the moment the app needs to draw itself is never a black screen
     $form.Opacity = 0
     $form.BackColor = [System.Drawing.Color]::FromArgb(255, 10, 10, 20)
+    $status.BackColor = $form.BackColor
+    $title.BackColor = $form.BackColor
+    $form.Region = $null
     $form.SetBounds($p[0], $p[1], $p[2], $p[3])
     $cx = [int]($p[2] / 2); $cy = [int]($p[3] / 2)
     $title.Font = New-Object System.Drawing.Font('Segoe UI', 40, [System.Drawing.FontStyle]::Bold)
     $title.SetBounds(0, $cy - 80, $p[2], 80)
+    $script:logoBox = @(($cx - 210), ($cy - 140), 420)
     $status.Text = 'Opening...'
     $status.SetBounds(0, $cy + 6, $p[2], 28)
     $bar.SetBounds($cx - 200, $cy + 44, 400, 6)
@@ -341,9 +403,11 @@ $timer.Add_Tick({
                 $script:centered = $true
                 Set-UpdateMode $false
                 $form.Size = New-Object System.Drawing.Size(520, 320)
-                $title.SetBounds(0, 104, 520, 42)
-                $status.SetBounds(0, 152, 520, 28)
-                $bar.SetBounds(80, 196, 360, 10)
+                $title.SetBounds(0, 100, 520, 50)
+                $script:logoBox = @(110, 78, 300)
+                $bar.SetBounds(80, 186, 360, 6)
+                $status.SetBounds(0, 206, 520, 26)
+                Set-Round
                 $form.Invalidate()
             }
             $form.Location = New-Object System.Drawing.Point(($r[0] + [int](($r[2] - $form.Width) / 2)), ($r[1] + [int](($r[3] - $form.Height) / 2)))
@@ -392,6 +456,7 @@ $timer.Add_Tick({
 $timer.Start()
 
 $form.Add_Shown({
+    Set-Round
     $form.Refresh()
     # 99%, not 100%: a fully solid window on top would make the app underneath stop drawing
     $form.Opacity = 0.99

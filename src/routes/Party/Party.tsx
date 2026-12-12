@@ -18,9 +18,9 @@ import {
     useParty,
     usePartyName,
 } from 'stremio/common/watchParty';
-import { usePlatform } from 'stremio/common/Platform';
 import { useExtras } from 'stremio/common/extras';
-import WallpaperPicker from './WallpaperPicker';
+import RoomThemePicker from './RoomThemePicker';
+import { roomTheme } from 'stremio/common/roomThemes';
 import styles from './Party.less';
 
 const stopKeys = (event: React.KeyboardEvent) => event.stopPropagation();
@@ -31,8 +31,9 @@ const Party = () => {
     const [code, setCode] = useState('');
     const [copied, setCopied] = useState(false);
     const [pickingWall, setPickingWall] = useState(false);
-    const platform = usePlatform();
     const wallpapersOn = useExtras().partyWallpapers !== false;
+    const theme = roomTheme(party.wallpaper);
+    const closePicker = React.useCallback(() => setPickingWall(false), []);
 
 
     const busy = party.status === 'connecting';
@@ -50,18 +51,17 @@ const Party = () => {
     return (
         <MainNavBars className={styles['party-container']} route={'party'}>
             {
-                connected && wallpapersOn && party.wallpaper ?
-                    // the room's wallpaper (picked by the host), with the photographer's credit
-                    <>
-                        <div className={styles['wallpaper']} style={{ backgroundImage: `url("${party.wallpaper.url}")` }} />
-                        <div className={styles['wall-credit']}>
-                            Photo by <button type={'button'} onClick={() => platform.openExternal(party.wallpaper!.byUrl)}>{party.wallpaper.by}</button> on <button type={'button'} onClick={() => platform.openExternal(party.wallpaper!.photoUrl)}>Unsplash</button>
-                        </div>
-                    </>
+                connected && wallpapersOn && theme ?
+                    // the room's theme (picked by the host)
+                    <div
+                        key={theme.id}
+                        className={classNames(styles['wallpaper'], theme.motion ? styles[`motion-${theme.motion}`] : null)}
+                        style={{ background: theme.background, backgroundSize: theme.size, backgroundPosition: theme.position, backgroundRepeat: theme.repeat }}
+                    />
                     :
                     null
             }
-            {pickingWall ? <WallpaperPicker onClose={() => setPickingWall(false)} /> : null}
+            {pickingWall ? <RoomThemePicker current={party.wallpaper} onClose={closePicker} /> : null}
             <ReactionRain />
             <div className={styles['party-content']}>
                 <div className={styles['header']}>
@@ -134,10 +134,10 @@ const Party = () => {
                                 {
                                     party.role === 'host' && wallpapersOn ?
                                         <div className={styles['section']}>
-                                            <div className={styles['label']}>Room wallpaper</div>
+                                            <div className={styles['label']}>Room theme</div>
                                             <div className={styles['wall-actions']}>
-                                                <button type={'button'} className={styles['secondary']} onClick={() => setPickingWall(true)}>🖼 {party.wallpaper ? 'Change' : 'Pick'} wallpaper</button>
-                                                {party.wallpaper ? <button type={'button'} className={styles['secondary']} onClick={() => setWallpaper(null)}>Remove</button> : null}
+                                                <button type={'button'} className={styles['secondary']} onClick={() => setPickingWall(true)}>🎨 {theme ? theme.name : 'Pick a theme'}</button>
+                                                {theme ? <button type={'button'} className={styles['secondary']} onClick={() => setWallpaper(null)}>Remove</button> : null}
                                             </div>
                                             <div className={styles['muted']}>Everyone in the party sees it.</div>
                                         </div>

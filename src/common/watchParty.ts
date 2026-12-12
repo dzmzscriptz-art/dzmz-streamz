@@ -4,7 +4,7 @@
 // reactions are shared: every person streams from their own add-ons, so nobody's
 // stream links or debrid keys ever leave their PC.
 
-import { isWallpaper, type Wallpaper } from './unsplash';
+import { isRoomTheme } from './roomThemes';
 import { useSyncExternalStore } from 'react';
 import { getUsername, setUsername, useUsername } from './username';
 
@@ -54,8 +54,8 @@ export type PartyState = {
     gate: PartyGate | null,
     readyCheck: boolean,
     waitForLaggers: boolean,
-    // the room's wallpaper (an Unsplash photo the host picked)
-    wallpaper: Wallpaper | null,
+    // the room's theme (one of the built-in room themes, picked by the host)
+    wallpaper: string | null,
 };
 
 type Wire =
@@ -69,7 +69,7 @@ type Wire =
     | { t: 'watch', now: NowWatching }
     | { t: 'play', playback: Playback, heartbeat?: boolean }
     | { t: 'sync-req', videoKey: string }
-    | { t: 'wallpaper', wallpaper: Wallpaper | null };
+    | { t: 'wallpaper', wallpaper: string | null };
 
 const INITIAL: PartyState = { status: 'idle', role: null, code: null, error: null, members: [], messages: [], nowWatching: null, unread: 0, myId: null, everyoneControls: false, gate: null, readyCheck: true, waitForLaggers: false, wallpaper: null };
 
@@ -196,7 +196,7 @@ const apply = (message: Wire) => {
             setState({ gate: message.gate ?? null });
             break;
         case 'wallpaper':
-            setState({ wallpaper: isWallpaper(message.wallpaper) ? message.wallpaper : null });
+            setState({ wallpaper: isRoomTheme(message.wallpaper) ? message.wallpaper : null });
             break;
         case 'denied':
             deniedListeners.forEach((listener) => listener());
@@ -430,10 +430,10 @@ export const sendChat = (text: string) => {
     send({ t: 'chat', message });
 };
 
-// the host picks the room's wallpaper (or clears it); everyone in the party sees it
-export const setWallpaper = (wallpaper: Wallpaper | null) => {
+// the host picks the room's theme (or clears it); everyone in the party sees it
+export const setWallpaper = (themeId: string | null) => {
     if (state.role !== 'host') return;
-    const clean = wallpaper && isWallpaper(wallpaper) ? { url: wallpaper.url, thumb: wallpaper.thumb, by: wallpaper.by, byUrl: wallpaper.byUrl, photoUrl: wallpaper.photoUrl } : null;
+    const clean = isRoomTheme(themeId) ? themeId : null;
     setState({ wallpaper: clean });
     broadcast({ t: 'wallpaper', wallpaper: clean });
 };

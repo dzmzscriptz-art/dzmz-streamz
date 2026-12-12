@@ -5,16 +5,80 @@
         inset: 0;
         z-index: 0;
         pointer-events: none;
-        background-size: cover;
         background-position: center;
-        opacity: 0.45;
+        opacity: 0.85;
         animation: party-wall-in 0.8s ease both;
 
+        // keeps text readable on top of any theme
         &::after {
             content: '';
             position: absolute;
             inset: 0;
-            background: linear-gradient(180deg, rgba(5, 5, 12, 0.35), rgba(5, 5, 12, 0.85));
+            background: linear-gradient(180deg, rgba(5, 5, 12, 0.15), rgba(5, 5, 12, 0.6));
+        }
+    }
+
+    // theme motion (also used by the small previews in the picker)
+    .motion-drift {
+        animation: party-wall-in 0.8s ease both, room-drift 24s ease-in-out infinite alternate;
+    }
+
+    .motion-twinkle {
+        animation: party-wall-in 0.8s ease both, room-twinkle 4s ease-in-out infinite alternate;
+    }
+
+    .motion-pulse {
+        animation: party-wall-in 0.8s ease both, room-pulse 5s ease-in-out infinite alternate;
+    }
+
+    .motion-scroll {
+        animation: party-wall-in 0.8s ease both, room-scroll 18s linear infinite;
+    }
+
+    .wall-modal .wall-box {
+        .theme-grid {
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow-y: auto;
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
+            gap: 0.7rem;
+
+            .theme-cell {
+                display: flex;
+                flex-direction: column;
+                gap: 0.4rem;
+                padding: 0.4rem;
+                border: 2px solid transparent;
+                border-radius: 0.9rem;
+                font: inherit;
+                cursor: pointer;
+                text-align: left;
+                color: var(--foreground-color-primary);
+                background: rgba(255, 255, 255, 0.05);
+
+                .theme-swatch {
+                    display: block;
+                    width: 100%;
+                    aspect-ratio: 16 / 10;
+                    border-radius: 0.6rem;
+                    background: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.06) 0 8px, transparent 8px 16px);
+                }
+
+                .theme-name {
+                    padding: 0 0.2rem 0.1rem 0.2rem;
+                    font-size: 0.85rem;
+                    font-weight: 700;
+                }
+
+                &:hover {
+                    background: rgba(255, 255, 255, 0.1);
+                }
+
+                &.on {
+                    border-color: var(--accent-background-color);
+                }
+            }
         }
     }
 
@@ -549,5 +613,25 @@
 
 @keyframes party-wall-in {
     from { opacity: 0; }
-    to { opacity: 0.45; }
+    to { opacity: 0.85; }
+}
+
+@keyframes room-drift {
+    0% { background-position: 0% 0%; }
+    100% { background-position: 100% 100%; }
+}
+
+@keyframes room-twinkle {
+    0% { filter: brightness(0.85); }
+    100% { filter: brightness(1.2); }
+}
+
+@keyframes room-pulse {
+    0% { filter: brightness(0.9) saturate(1); }
+    100% { filter: brightness(1.12) saturate(1.15); }
+}
+
+@keyframes room-scroll {
+    0% { background-position: 0 0; }
+    100% { background-position: 0 240px; }
 }
