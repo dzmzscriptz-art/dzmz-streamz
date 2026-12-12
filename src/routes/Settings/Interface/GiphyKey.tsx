@@ -1,10 +1,12 @@
 import React from 'react';
+import { usePlatform } from 'stremio/common/Platform';
 import { setGiphyKey, testGiphyKey, useGiphyKey } from 'stremio/common/giphy';
 import { Row, RowButton } from '../components';
 import styles from './ProfilePicture.less';
 
 // your own free GIPHY key, for the GIF button in the Watch Party chat
 const GiphyKey = () => {
+    const platform = usePlatform();
     const saved = useGiphyKey();
     const [draft, setDraft] = React.useState(saved);
     const [status, setStatus] = React.useState<string | null>(null);
@@ -33,7 +35,7 @@ const GiphyKey = () => {
             description={status ?? (saved ?
                 'Saved. Friends can see your GIFs without a key; they need their own only to send GIFs.'
                 :
-                'Free from developers.giphy.com: sign up, Create an API Key, choose API. 100 GIF searches an hour.')}
+                'Press "Get a free key": 1) sign up (free) 2) click Create an API Key 3) choose API, any name 4) copy the key and paste it here. Only needed once; 100 GIF searches an hour.')}
             control={'wide'}
         >
             <div className={styles['name-row']}>
@@ -50,6 +52,7 @@ const GiphyKey = () => {
                         if (event.key === 'Enter') save();
                     }}
                 />
+                {!saved ? <RowButton label={'Get a free key'} onClick={() => platform.openExternal('https://developers.giphy.com/dashboard/')} /> : null}
                 <RowButton label={busy ? 'Checking...' : 'Save'} disabled={busy || !draft.trim() || draft.trim() === saved} onClick={save} />
                 {saved ? <RowButton label={'Remove'} variant={'danger'} onClick={() => {
                     setGiphyKey('');

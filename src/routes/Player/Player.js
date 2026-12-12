@@ -1560,7 +1560,7 @@ const Player = () => {
             }
             <PlayerPartyOverlay controlsHidden={overlayHidden} />
             {
-                !isEpg && !creditsRecOpen ?
+                !isEpg && !creditsRecOpen && extras.soundtrack !== false ?
                     <Soundtrack
                         name={metaItemContent?.name ?? null}
                         year={typeof metaItemContent?.releaseInfo === 'string' ? metaItemContent.releaseInfo.slice(0, 4) : null}

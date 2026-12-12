@@ -77,7 +77,21 @@ const DzmzExtras = () => {
             >
                 <Toggle aria-label={'Suggest a movie at the end credits'} checked={extras.creditsRec !== false} onClick={() => setExtras({ creditsRec: extras.creditsRec === false })} />
             </Row>
-            <GiphyKey />
+            <Row
+                rowId={'extrasSoundtrack'}
+                label={'Soundtrack button when paused'}
+                description={'Pause a movie or show to see its official soundtrack, with 30-second previews and links to Spotify and YouTube Music.'}
+            >
+                <Toggle aria-label={'Soundtrack button when paused'} checked={extras.soundtrack !== false} onClick={() => setExtras({ soundtrack: extras.soundtrack === false })} />
+            </Row>
+            <Row
+                rowId={'extrasPartyGifs'}
+                label={'GIFs in Watch Party chat'}
+                description={'A GIF button in the party chat (GIPHY). Off: no GIF button, and GIFs from friends show as [GIF].'}
+            >
+                <Toggle aria-label={'GIFs in Watch Party chat'} checked={extras.partyGifs !== false} onClick={() => setExtras({ partyGifs: extras.partyGifs === false })} />
+            </Row>
+            {extras.partyGifs !== false ? <GiphyKey /> : null}
             <Row
                 rowId={'extrasCapture'}
                 label={'Screenshot and GIF maker'}

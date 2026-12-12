@@ -22,6 +22,8 @@ export type Extras = {
     captureTool: boolean,
     pauseCast: boolean,
     creditsRec: boolean,
+    soundtrack: boolean,
+    partyGifs: boolean,
 };
 
 const store = createLocalStore<Extras>('dzmz-extras', {
@@ -37,6 +39,8 @@ const store = createLocalStore<Extras>('dzmz-extras', {
     captureTool: false,
     pauseCast: false,
     creditsRec: true,
+    soundtrack: true,
+    partyGifs: true,
 });
 
 export const getExtras = store.get;

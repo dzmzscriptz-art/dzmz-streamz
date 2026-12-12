@@ -25,6 +25,7 @@ import {
 } from 'stremio/common/watchParty';
 import { createLocalStore } from 'stremio/common/localStore';
 import { isGiphyUrl, searchGifs, useGiphyKey, type Gif } from 'stremio/common/giphy';
+import { useExtras } from 'stremio/common/extras';
 import styles from './WatchParty.less';
 
 // what each person sees during a party, just on their own screen
@@ -137,6 +138,7 @@ export const PartyChat = ({ className, compact = false }: { className?: string, 
     const party = useParty();
     const [text, setText] = useState('');
     const [gifOpen, setGifOpen] = useState(false);
+    const gifsOn = useExtras().partyGifs !== false;
     const listRef = useRef<HTMLDivElement>(null);
     useEffect(() => markChatVisible(), []);
     useEffect(() => {
@@ -159,7 +161,7 @@ export const PartyChat = ({ className, compact = false }: { className?: string, 
                         <div key={message.id} className={styles['message']}>
                             <span className={styles['name']}>{message.name}</span>
                             {
-                                message.gif && isGiphyUrl(message.gif.url) ?
+                                gifsOn && message.gif && isGiphyUrl(message.gif.url) ?
                                     <img
                                         className={styles['chat-gif']}
                                         src={message.gif.url}
@@ -178,7 +180,7 @@ export const PartyChat = ({ className, compact = false }: { className?: string, 
             </div>
             <ReactionBar />
             {
-                gifOpen ?
+                gifsOn && gifOpen ?
                     <GifPicker
                         onPick={(gif) => {
                             sendGif(gif);
@@ -190,7 +192,7 @@ export const PartyChat = ({ className, compact = false }: { className?: string, 
                     null
             }
             <form className={styles['composer']} onSubmit={submit}>
-                <button type={'button'} className={classNames(styles['send'], styles['gif-button'], { [styles['active']]: gifOpen })} onClick={() => setGifOpen((value) => !value)} title={'Send a GIF'}>GIF</button>
+                {gifsOn ? <button type={'button'} className={classNames(styles['send'], styles['gif-button'], { [styles['active']]: gifOpen })} onClick={() => setGifOpen((value) => !value)} title={'Send a GIF'}>GIF</button> : null}
                 <input
                     className={styles['input']}
                     value={text}
