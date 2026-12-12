@@ -70,6 +70,13 @@ const DzmzExtras = () => {
                     </Row>
             }
             <Row
+                rowId={'extrasCreditsRec'}
+                label={'Suggest a movie at the end credits'}
+                description={'When a movie reaches its end credits, they shrink to the top right corner and a movie like the one you just watched is suggested.'}
+            >
+                <Toggle aria-label={'Suggest a movie at the end credits'} checked={extras.creditsRec !== false} onClick={() => setExtras({ creditsRec: extras.creditsRec === false })} />
+            </Row>
+            <Row
                 rowId={'extrasCapture'}
                 label={'Screenshot and GIF maker'}
                 description={'Adds 📸 and GIF buttons in the player. Screenshots and 5-second GIFs get the title stamped on, ready to save or send to a friend.'}

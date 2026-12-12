@@ -127,6 +127,9 @@ const handler = (req, res) => {
     if ((req.url || '').startsWith('/dzmz/skip?')) {
         return skipHandler(req, res);
     }
+    if ((req.url || '').startsWith('/dzmz/imdb-similar?')) {
+        return similarHandler(req, res);
+    }
     if ((req.url || '').split('?')[0] === '/dzmz/imdb-interests') {
         return loadInterests()
             .then((items) => send(res, 200, JSON.stringify(items), { 'content-type': 'application/json' }))
@@ -279,6 +282,28 @@ const loadInterests = async () => {
     if (items.length === 0) throw new Error('no sub-genres found on IMDb');
     interestsCache = { at: Date.now(), items };
     return items;
+};
+
+// "More like this" for one title (IMDb's own suggestions), used after a movie ends
+const similarCache = new Map();
+const similarHandler = async (req, res) => {
+    const json = (status, body) => send(res, status, JSON.stringify(body), { 'content-type': 'application/json' });
+    const id = new URL(req.url, 'http://localhost').searchParams.get('id') || '';
+    if (!/^tt\d{5,10}$/.test(id)) return json(400, { error: 'bad id' });
+    const cached = similarCache.get(id);
+    if (cached && Date.now() - cached.at < 24 * 60 * 60 * 1000) return json(200, cached.items);
+    try {
+        const result = await postGraphql({ query: `query { title(id: "${id}") { moreLikeThisTitles(first: 24) { edges { node { ${TITLE_FIELDS} } } } } }` });
+        const items = [];
+        collectTitles(result && result.data, (titleId, data) => {
+            if (titleId !== id && !items.some((item) => item.id === titleId)) items.push({ id: titleId, ...data, type: data.type || 'movie' });
+        });
+        if (items.length === 0) return json(502, { error: 'IMDb had no suggestions' });
+        similarCache.set(id, { at: Date.now(), items });
+        return json(200, items);
+    } catch (error) {
+        return json(502, { error: error && error.message ? error.message : String(error) });
+    }
 };
 
 const IMDB_CACHE_MS = 6 * 60 * 60 * 1000;

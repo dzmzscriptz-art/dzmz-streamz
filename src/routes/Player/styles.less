@@ -42,7 +42,15 @@ html:not(.active-slider-within) {
         z-index: 0;
 
         &.video-layer {
-            transition: bottom 0.25s ease-out;
+            transition: bottom 0.25s ease-out, transform 0.6s ease;
+            transform-origin: top right;
+
+            // end-credits suggestion (browser playback): the picture in the top right corner
+            &.credits-mini {
+                transform: translate(-2vw, 3vh) scale(0.34);
+                border-radius: 1rem;
+                box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.15);
+            }
 
             &.raised {
                 bottom: @subtitles-sheet-height;

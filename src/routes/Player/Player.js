@@ -21,6 +21,7 @@ const VolumeChangeIndicator = require('./VolumeChangeIndicator');
 const Error = require('./Error');
 const ControlBar = require('./ControlBar');
 const NextVideoPopup = require('./NextVideoPopup');
+const { default: CreditsRec } = require('./CreditsRec');
 const StatisticsMenu = require('./StatisticsMenu');
 const OptionsMenu = require('./OptionsMenu');
 const { default: CastDevicesMenu } = require('./CastDevicesMenu');
@@ -795,6 +796,71 @@ const Player = () => {
         return { intro, introSource, recap, creditsStart };
     }, [player.introOutro, dbSegments, skipMetaId, skipSeason, outro, video.state.duration]);
 
+    // ---------------- DZMZ: end-credits suggestion for movies ----------------
+    // at the credits the picture shrinks to the top right and a movie like this one is suggested
+    const creditsMovie = !isEpg && player.seriesInfo === null && metaItemContent?.type === 'movie' && typeof metaItemContent?.id === 'string' && /^tt\d+$/.test(metaItemContent.id) ?
+        metaItemContent : null;
+    const [movieCredits, setMovieCredits] = React.useState(null);
+    React.useEffect(() => {
+        setMovieCredits(null);
+        if (creditsMovie === null || skipDurationMinute === null || extras.creditsRec === false) return;
+        let cancelled = false;
+        fetchSegments(creditsMovie.id, null, null, video.state.duration).then((segments) => {
+            if (cancelled) return;
+            const found = segments.credits.find((segment) => video.state.duration === null || segment.start > video.state.duration * 0.6);
+            setMovieCredits(found ? found.start : null);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [creditsMovie && creditsMovie.id, skipDurationMinute, extras.creditsRec]);
+    // no credits data: the last few minutes (4% of the movie, between 3 and 5 minutes)
+    const creditsAt = creditsMovie !== null && video.state.duration !== null && video.state.duration > 40 * 60 * 1000 ?
+        (movieCredits ?? (outro !== null ? outro : video.state.duration - Math.min(5 * 60000, Math.max(3 * 60000, video.state.duration * 0.04))))
+        : null;
+    const [creditsDismissedFor, setCreditsDismissedFor] = React.useState(null);
+    const creditsKey = creditsMovie !== null ? `${creditsMovie.id}|${video.state.stream?.url ?? video.state.stream?.infoHash ?? ''}` : null;
+    const creditsRecOpen = extras.creditsRec !== false && creditsAt !== null && creditsKey !== creditsDismissedFor &&
+        video.state.time !== null && video.state.time >= creditsAt && video.state.time < video.state.duration - 1500 && error === null;
+    const inShell = Boolean(globalThis?.chrome?.webview);
+    React.useEffect(() => {
+        if (!inShell) return undefined;
+        // Stremio's own player draws the picture behind the page: ask it to shrink and move it
+        const mpvSet = (name, value) => {
+            try {
+                globalThis.chrome.webview.postMessage(JSON.stringify({ id: 0, type: 6, args: ['mpv-set-prop', [name, value]] }));
+            } catch (_) {
+                // not in Stremio
+            }
+        };
+        if (creditsRecOpen) {
+            mpvSet('video-zoom', Math.log2(0.34));
+            mpvSet('video-align-x', 1);
+            mpvSet('video-align-y', -1);
+        } else {
+            mpvSet('video-zoom', 0);
+            mpvSet('video-align-x', 0);
+            mpvSet('video-align-y', 0);
+        }
+        return undefined;
+    }, [creditsRecOpen, inShell]);
+    React.useEffect(() => () => {
+        // leaving the player: the picture back to normal
+        if (!globalThis?.chrome?.webview) return;
+        ['video-zoom', 'video-align-x', 'video-align-y'].forEach((name) => {
+            try {
+                globalThis.chrome.webview.postMessage(JSON.stringify({ id: 0, type: 6, args: ['mpv-set-prop', [name, 0]] }));
+            } catch (_) {
+                // not in Stremio
+            }
+        });
+    }, []);
+    const dismissCreditsRec = React.useCallback(() => setCreditsDismissedFor(creditsKey), [creditsKey]);
+    const watchCreditsRec = React.useCallback((id) => {
+        setCreditsDismissedFor(creditsKey);
+        window.location.hash = `#/metadetails/movie/${encodeURIComponent(id)}`;
+    }, [creditsKey]);
+
     // intro skipping is part of binge mode: only when binge mode is on and this switch too
     const autoSkip = bingeOn && extras.skipIntro;
     const autoSeekAtRef = React.useRef(0);
@@ -1307,7 +1373,7 @@ const Player = () => {
             onMouseLeave={onContainerMouseLeave}>
             <Video
                 ref={video.containerRef}
-                className={classnames(styles['layer'], styles['video-layer'], { [styles['raised']]: subtitlesRaised })}
+                className={classnames(styles['layer'], styles['video-layer'], { [styles['raised']]: subtitlesRaised, [styles['credits-mini']]: creditsRecOpen && !inShell })}
                 onClick={onVideoClick}
                 onDoubleClick={onVideoDoubleClick}
             />
@@ -1444,6 +1510,21 @@ const Player = () => {
                         isEpg={isEpg}
                         onDismiss={onDismissNextVideoPopup}
                         onNextVideoRequested={isEpg ? undefined : onNextVideoRequested}
+                    />
+                    :
+                    null
+            }
+            {
+                creditsRecOpen && creditsMovie !== null ?
+                    <CreditsRec
+                        movie={{
+                            id: creditsMovie.id,
+                            name: creditsMovie.name,
+                            genres: Array.isArray(creditsMovie.genres) ? creditsMovie.genres : [],
+                            year: typeof creditsMovie.releaseInfo === 'string' ? creditsMovie.releaseInfo.slice(0, 4) : null,
+                        }}
+                        onWatch={watchCreditsRec}
+                        onDismiss={dismissCreditsRec}
                     />
                     :
                     null
