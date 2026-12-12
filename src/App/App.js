@@ -17,6 +17,7 @@ const { FullscreenProvider, ToastProvider, TooltipProvider, ShortcutsProvider, D
 const SearchParamsHandler = require('./SearchParamsHandler');
 const DeepLinkHandler = require('./DeepLinkHandler');
 const { default: ShellOpenHandler } = require('./ShellOpenHandler');
+const { default: MomentsIndexer } = require('./MomentsIndexer');
 const { default: UpdaterBanner } = require('./UpdaterBanner');
 const { default: ShortcutsModal } = require('./ShortcutsModal');
 const { default: GamepadModal } = require('./GamepadModal');
@@ -282,6 +283,7 @@ const App = () => {
                                     <SearchParamsHandler />
                                     <DeepLinkHandler />
                                     <ShellOpenHandler />
+                                    <MomentsIndexer />
                                     <UpdaterBanner className={styles['updater-banner-container']} />
                                     <ProfileSessionGate>
                                         <ProtectedRoutes />

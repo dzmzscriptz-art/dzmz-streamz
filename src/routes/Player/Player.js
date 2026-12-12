@@ -7,6 +7,7 @@ const classnames = require('classnames');
 const debounce = require('lodash.debounce');
 const { useTranslation } = require('react-i18next');
 const { default: useRouteFocused } = require('stremio/common/useRouteFocused');
+const { momentStartFor, clearMomentStart } = require('stremio/common/moments');
 const { useCore } = require('stremio/core');
 const { useServices, useGamepad } = require('stremio/services');
 const { useContentGamepadNavigation } = require('stremio/services/GamepadNavigation');
@@ -95,6 +96,10 @@ const Player = () => {
     const streamingServerOffline = streamingServer.settings?.type === 'Err';
     const video = useVideo();
     const videoLoading = video.state.buffering || !video.state.loaded;
+    // DZMZ: the picked moment was used: later plays start normally again
+    React.useEffect(() => {
+        if (video.state.loaded) clearMomentStart();
+    }, [video.state.loaded]);
     const loadingStatisticsEnabled = settings.playerLoadingStatistics === true;
     const statistics = useStatistics(player, streamingServer, loadingStatisticsEnabled && videoLoading ? 1000 : 5000);
     const routeFocused = useRouteFocused();
@@ -626,13 +631,14 @@ const Player = () => {
                     subtitles: streamSubtitles
                 },
                 autoplay: true,
-                time: !isEpg && player.libraryItem !== null &&
+                // DZMZ: picked a moment in search -> start right there
+                time: momentStartFor(player.selected.streamRequest?.path?.id) ?? (!isEpg && player.libraryItem !== null &&
                     player.selected.streamRequest !== null &&
                     player.selected.streamRequest.path !== null &&
                     player.libraryItem.state.video_id === player.selected.streamRequest.path.id ?
                     player.libraryItem.state.timeOffset
                     :
-                    0,
+                    0),
                 forceTranscoding: forceTranscoding || casting,
                 maxAudioChannels: settings.surroundSound ? 32 : 2,
                 audioPassthrough: platform.shell.capabilities.audioPassthrough ? settings.audioPassthrough : undefined,

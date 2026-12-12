@@ -7,6 +7,7 @@ const { default: useVisibleCatalogs } = require('stremio/common/useVisibleCatalo
 const { default: Icon } = require('@stremio/stremio-icons/react');
 const { withCoreSuspender } = require('stremio/common');
 const { Image, MainNavBars, MetaItem, MetaRow } = require('stremio/components');
+const { default: Moments } = require('./Moments');
 const useSearch = require('./useSearch');
 const styles = require('./styles');
 const { useSearchParams } = require('react-router-dom');
@@ -107,6 +108,13 @@ const Search = () => {
                                     }
                                 }
                             })
+                }
+                {
+                    // DZMZ: lines said in movies and shows (subtitle search), under the title results
+                    typeof query === 'string' && query.length > 0 ?
+                        <Moments query={query} catalogs={search.catalogs} />
+                        :
+                        null
                 }
             </div>
         </MainNavBars>
