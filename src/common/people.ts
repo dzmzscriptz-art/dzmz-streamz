@@ -1,0 +1,98 @@
+// Actor search, from Wikidata (the free, open database behind Wikipedia - no key needed).
+// Finds actors by name (a first name is enough) and lists every movie and show they are in,
+// each with its IMDb id so it opens like any other title in the app.
+
+export type Person = { id: string, name: string, description: string | null, photo: string | null };
+export type Credit = { id: string, type: 'movie' | 'series', name: string, year: number | null, poster: string };
+
+const API = 'https://www.wikidata.org/w/api.php';
+const SPARQL = 'https://query.wikidata.org/sparql';
+
+// jobs that count: actor, film / TV / voice / stage actor, comedian, character actor, model-actor
+const ACTOR_JOBS = new Set(['Q33999', 'Q10800557', 'Q10798782', 'Q2405480', 'Q2259451', 'Q245068', 'Q948329', 'Q4610556']);
+// TV series, miniseries, animated / anime / web series, TV program
+const SERIES = new Set(['Q5398426', 'Q1259759', 'Q581714', 'Q526877', 'Q63952888', 'Q117467246', 'Q15416', 'Q1366112', 'Q7724161']);
+// episodes, seasons, albums, singles, music videos: not something to open
+const NOT_TITLES = new Set(['Q21191270', 'Q3464665', 'Q70990126', 'Q482994', 'Q134556', 'Q193977']);
+
+const getJson = async (url: string) => {
+    const response = await fetch(url, { headers: { accept: 'application/json' } });
+    if (!response.ok) throw new Error(`Wikidata answered ${response.status}`);
+    return response.json();
+};
+
+const commonsPhoto = (file: unknown) => (typeof file === 'string' && file ?
+    `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file.replace(/ /g, '_'))}?width=240`
+    :
+    null);
+
+const peopleCache = new Map<string, Person[]>();
+
+export const searchPeople = async (query: string): Promise<Person[]> => {
+    const text = query.trim();
+    if (text.length < 2) return [];
+    const cached = peopleCache.get(text.toLowerCase());
+    if (cached) return cached;
+    const found = await getJson(`${API}?action=wbsearchentities&search=${encodeURIComponent(text)}&language=en&uselang=en&type=item&limit=40&format=json&origin=*`);
+    const ids: string[] = (Array.isArray(found?.search) ? found.search : []).map((item: any) => item?.id).filter((id: unknown) => typeof id === 'string');
+    if (ids.length === 0) return [];
+    const entities = await getJson(`${API}?action=wbgetentities&ids=${ids.join('|')}&props=claims|labels|descriptions&languages=en&format=json&origin=*`);
+    const people: Person[] = [];
+    ids.forEach((id) => {
+        const entity = entities?.entities?.[id];
+        const claims = entity?.claims ?? {};
+        const isHuman = (claims.P31 ?? []).some((claim: any) => claim?.mainsnak?.datavalue?.value?.id === 'Q5');
+        const jobs: string[] = (claims.P106 ?? []).map((claim: any) => claim?.mainsnak?.datavalue?.value?.id).filter(Boolean);
+        if (!isHuman || !jobs.some((job) => ACTOR_JOBS.has(job))) return;
+        const name = entity?.labels?.en?.value;
+        if (typeof name !== 'string') return;
+        people.push({
+            id,
+            name,
+            description: typeof entity?.descriptions?.en?.value === 'string' ? entity.descriptions.en.value : null,
+            photo: commonsPhoto(claims.P18?.[0]?.mainsnak?.datavalue?.value),
+        });
+    });
+    const result = people.slice(0, 20);
+    peopleCache.set(text.toLowerCase(), result);
+    return result;
+};
+
+const creditsCache = new Map<string, Credit[]>();
+
+// every movie and show the person acted in (also voice roles), newest first
+export const personCredits = async (personId: string): Promise<Credit[]> => {
+    if (!/^Q\d+$/.test(personId)) return [];
+    const cached = creditsCache.get(personId);
+    if (cached) return cached;
+    const query = `SELECT ?item ?imdb (MIN(?d) AS ?date) (SAMPLE(?l) AS ?name) (GROUP_CONCAT(DISTINCT STR(?inst); separator=" ") AS ?kinds) WHERE {
+  { ?item wdt:P161 wd:${personId} } UNION { ?item wdt:P725 wd:${personId} }
+  ?item wdt:P345 ?imdb . FILTER(STRSTARTS(?imdb, "tt"))
+  OPTIONAL { ?item wdt:P31 ?inst }
+  OPTIONAL { ?item wdt:P577 ?d }
+  OPTIONAL { ?item wdt:P580 ?d }
+  OPTIONAL { ?item rdfs:label ?l FILTER(LANG(?l) = "en") }
+} GROUP BY ?item ?imdb`;
+    const json = await getJson(`${SPARQL}?format=json&query=${encodeURIComponent(query)}`);
+    const rows: any[] = Array.isArray(json?.results?.bindings) ? json.results.bindings : [];
+    const seen = new Set<string>();
+    const credits: Credit[] = [];
+    rows.forEach((row) => {
+        const id = row?.imdb?.value;
+        if (typeof id !== 'string' || !/^tt\d+$/.test(id) || seen.has(id)) return;
+        const kinds = String(row?.kinds?.value ?? '').split(' ').map((uri) => uri.split('/').pop() || '');
+        if (kinds.some((kind) => NOT_TITLES.has(kind))) return;
+        seen.add(id);
+        const year = typeof row?.date?.value === 'string' ? Number(row.date.value.slice(0, 4)) : NaN;
+        credits.push({
+            id,
+            type: kinds.some((kind) => SERIES.has(kind)) ? 'series' : 'movie',
+            name: typeof row?.name?.value === 'string' ? row.name.value : id,
+            year: Number.isFinite(year) && year > 1880 ? year : null,
+            poster: `https://images.metahub.space/poster/medium/${id}/img`,
+        });
+    });
+    credits.sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
+    creditsCache.set(personId, credits);
+    return credits;
+};

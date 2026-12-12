@@ -8,6 +8,7 @@ const { default: Icon } = require('@stremio/stremio-icons/react');
 const { withCoreSuspender } = require('stremio/common');
 const { Image, MainNavBars, MetaItem, MetaRow } = require('stremio/components');
 const { default: Moments } = require('./Moments');
+const { default: People } = require('./People');
 const useSearch = require('./useSearch');
 const styles = require('./styles');
 const { useSearchParams } = require('react-router-dom');
@@ -35,6 +36,13 @@ const Search = () => {
     return (
         <MainNavBars className={styles['search-container']} route={'search'} query={query}>
             <div ref={scrollContainerRef} className={styles['search-content']} onScroll={onScroll}>
+                {
+                    // DZMZ: actors whose name matches, at the top of the results
+                    typeof query === 'string' && query.length > 0 ?
+                        <People query={query} />
+                        :
+                        null
+                }
                 {
                     query === null ?
                         <div className={classnames(styles['search-hints-wrapper'])}>
