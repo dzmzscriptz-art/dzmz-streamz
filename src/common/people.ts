@@ -56,10 +56,22 @@ export const searchPeople = async (query: string): Promise<Person[]> => {
     if (text.length < 2) return [];
     const cached = peopleCache.get(text.toLowerCase());
     if (cached) return cached;
-    const found = await getJson(`${API}?action=wbsearchentities&search=${encodeURIComponent(text)}&language=en&uselang=en&type=item&limit=40&format=json&origin=*`);
-    const ids: string[] = (Array.isArray(found?.search) ? found.search : []).map((item: any) => item?.id).filter((id: unknown) => typeof id === 'string');
+    // 1) full search for actors only (better-known people first): "mark" -> Mark Wahlberg, Mark Ruffalo...
+    // 2) quick name lookup, which also finds the start of a name ("wahl" -> Wahlberg)
+    const actorsOnly = `${text} haswbstatement:${Array.from(ACTOR_JOBS).map((job) => `P106=${job}`).join('|')}`;
+    const [full, quick] = await Promise.all([
+        getJson(`${API}?action=query&list=search&srsearch=${encodeURIComponent(actorsOnly)}&srlimit=30&srnamespace=0&format=json&origin=*`).catch(() => null),
+        getJson(`${API}?action=wbsearchentities&search=${encodeURIComponent(text)}&language=en&uselang=en&type=item&limit=20&format=json&origin=*`).catch(() => null),
+    ]);
+    const ids: string[] = [];
+    const add = (id: unknown) => {
+        if (typeof id === 'string' && /^Q\d+$/.test(id) && !ids.includes(id)) ids.push(id);
+    };
+    (Array.isArray(full?.query?.search) ? full.query.search : []).forEach((item: any) => add(item?.title));
+    (Array.isArray(quick?.search) ? quick.search : []).forEach((item: any) => add(item?.id));
     if (ids.length === 0) return [];
-    const entities = await getJson(`${API}?action=wbgetentities&ids=${ids.join('|')}&props=claims|labels|descriptions&languages=en&format=json&origin=*`);
+    // details for up to 50 at once
+    const entities = await getJson(`${API}?action=wbgetentities&ids=${ids.slice(0, 50).join('|')}&props=claims|labels|descriptions&languages=en&format=json&origin=*`);
     const people: Person[] = [];
     ids.forEach((id) => {
         const entity = entities?.entities?.[id];
