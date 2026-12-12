@@ -156,6 +156,47 @@
                     gap: 0.5rem;
                 }
 
+                .type-tabs {
+                    display: flex;
+                    gap: 0.4rem;
+                    margin-bottom: 0.7rem;
+
+                    button {
+                        padding: 0.35rem 0.9rem;
+                        border: none;
+                        border-radius: 2rem;
+                        font: inherit;
+                        font-size: 0.85rem;
+                        font-weight: 700;
+                        cursor: pointer;
+                        color: var(--foreground-color-primary);
+                        background: rgba(255, 255, 255, 0.08);
+
+                        &.on {
+                            color: var(--accent-foreground-color);
+                            background: var(--accent-background-color);
+                        }
+                    }
+                }
+
+                .more {
+                    display: block;
+                    margin: 0.8rem auto 0 auto;
+                    padding: 0.5rem 1.2rem;
+                    border: none;
+                    border-radius: 2rem;
+                    font: inherit;
+                    font-size: 0.85rem;
+                    font-weight: 700;
+                    cursor: pointer;
+                    color: var(--foreground-color-primary);
+                    background: rgba(255, 255, 255, 0.08);
+
+                    &:hover {
+                        background: rgba(255, 255, 255, 0.15);
+                    }
+                }
+
                 .pick, .entry {
                     display: flex;
                     align-items: center;

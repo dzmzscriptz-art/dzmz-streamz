@@ -1,0 +1,173 @@
+// sizes in px so it looks the same in a window and in fullscreen
+.gif-panel {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 8px);
+    z-index: 60;
+    width: 424px;
+    max-width: calc(100vw - 24px);
+    height: 460px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border-radius: 12px;
+    font-size: 14px;
+    color: var(--foreground-color-primary, #fff);
+    background: var(--modal-background-color, #1e1f2a);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06);
+    animation: gif-panel-in 0.14s ease-out;
+
+    a {
+        color: var(--accent-background-color);
+    }
+
+    .note {
+        padding: 16px 8px;
+        text-align: center;
+        font-size: 13px;
+        opacity: 0.75;
+    }
+
+    .search {
+        position: relative;
+        flex: none;
+
+        input {
+            width: 100%;
+            height: 38px;
+            padding: 0 36px 0 12px;
+            border: none;
+            border-radius: 8px;
+            outline: none;
+            font: inherit;
+            font-size: 14px;
+            color: inherit;
+            background: rgba(0, 0, 0, 0.35);
+
+            &:focus {
+                box-shadow: 0 0 0 2px var(--accent-background-color);
+            }
+        }
+
+        .glass, .clear {
+            position: absolute;
+            top: 50%;
+            right: 8px;
+            transform: translateY(-50%);
+            font-size: 18px;
+            line-height: 1;
+            opacity: 0.6;
+        }
+
+        .clear {
+            padding: 4px;
+            border: none;
+            font-size: 13px;
+            cursor: pointer;
+            color: inherit;
+            background: none;
+
+            &:hover {
+                opacity: 1;
+            }
+        }
+    }
+
+    .categories {
+        flex: none;
+        display: flex;
+        gap: 6px;
+        overflow-x: auto;
+        padding-bottom: 4px;
+        scrollbar-width: thin;
+
+        button {
+            flex: none;
+            height: 28px;
+            padding: 0 12px;
+            border: none;
+            border-radius: 14px;
+            font: inherit;
+            font-size: 12px;
+            font-weight: 700;
+            white-space: nowrap;
+            cursor: pointer;
+            color: inherit;
+            background: rgba(255, 255, 255, 0.08);
+
+            &:hover {
+                background: rgba(255, 255, 255, 0.16);
+            }
+
+            &.active {
+                color: var(--accent-foreground-color);
+                background: var(--accent-background-color);
+            }
+        }
+    }
+
+    .results {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+
+        .masonry {
+            display: flex;
+            gap: 6px;
+            align-items: flex-start;
+
+            .column {
+                flex: 1 1 0;
+                min-width: 0;
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+            }
+
+            .tile {
+                position: relative;
+                display: block;
+                width: 100%;
+                padding: 0;
+                border: none;
+                border-radius: 6px;
+                overflow: hidden;
+                cursor: pointer;
+                background: rgba(255, 255, 255, 0.06);
+
+                img {
+                    position: absolute;
+                    inset: 0;
+                    display: block;
+                    width: 100%;
+                    height: 100%;
+                    object-fit: cover;
+                }
+
+                &:hover, &:focus-visible {
+                    outline: none;
+                    box-shadow: inset 0 0 0 2px var(--accent-background-color);
+
+                    img {
+                        filter: brightness(1.08);
+                    }
+                }
+            }
+        }
+    }
+
+    .credit {
+        flex: none;
+        font-size: 11px;
+        text-align: right;
+        opacity: 0.5;
+    }
+}
+
+@keyframes gif-panel-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+}

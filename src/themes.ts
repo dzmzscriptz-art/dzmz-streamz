@@ -145,7 +145,6 @@ const EXTRA_THEMES: ExtraTheme[] = [
 
     // ---- light ----
     preset('snow', 'Snow (Light)', { backgroundPrimary: '#f5f6fa', backgroundSecondary: '#dde3f0', foreground: '#14161f', accent: '#4f46e5', action: '#16a34a' }),
-    preset('solarized-light', 'Solarized (Light)', { backgroundPrimary: '#fdf6e3', backgroundSecondary: '#eee8d5', foreground: '#073642', accent: '#268bd2', action: '#859900' }),
     preset('sakura', 'Sakura (Light)', { backgroundPrimary: '#fff5f8', backgroundSecondary: '#ffd6e5', foreground: '#3a1d2b', accent: '#e0457b', action: '#7fb069' }),
 ];
 
@@ -342,8 +341,11 @@ let currentId: string = base.default;
 
 // the DZMZ STREAMZ theme sits right under Vulcano, near the top of the list
 const SIGNATURE_THEME_ID = 'ice-neon';
+// built-in Stremio themes taken out of the list
+const REMOVED_BUILT_IN = new Set(['paper']);
+const builtInThemes = () => base.list().filter(({ manifest }) => !REMOVED_BUILT_IN.has(manifest.id));
 const list = () => {
-    const builtIn = base.list();
+    const builtIn = builtInThemes();
     const extras = EXTRA_THEMES.map(toListEntry);
     const signature = extras.filter(({ manifest }) => manifest.id === SIGNATURE_THEME_ID);
     const rest = extras.filter(({ manifest }) => manifest.id !== SIGNATURE_THEME_ID);
@@ -362,7 +364,7 @@ const set = (id: string = base.default) => {
         const extra = EXTRA_THEMES.find(({ manifest }) => manifest.id === id);
         if (extra) {
             writeStylesheet(extra.variables, extra.effects);
-        } else if (base.list().some(({ manifest }) => manifest.id === id)) {
+        } else if (builtInThemes().some(({ manifest }) => manifest.id === id)) {
             base.set(id);
         } else {
             // a theme that no longer exists: use the DZMZ STREAMZ theme instead
