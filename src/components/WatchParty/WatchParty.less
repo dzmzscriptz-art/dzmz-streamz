@@ -112,6 +112,67 @@
         }
     }
 
+    .chat-gif {
+        display: block;
+        width: min(12rem, 100%);
+        margin-top: 0.3rem;
+        border-radius: 0.6rem;
+        background: rgba(255, 255, 255, 0.06);
+    }
+
+    .gif-picker {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        padding: 0.6rem;
+        border-radius: 0.8rem;
+        background: rgba(255, 255, 255, 0.06);
+
+        a {
+            color: var(--accent-background-color);
+        }
+
+        .gif-note {
+            font-size: 0.85rem;
+            line-height: 1.4;
+            opacity: 0.85;
+        }
+
+        .gif-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 0.35rem;
+            max-height: 14rem;
+            overflow-y: auto;
+
+            .gif-cell {
+                padding: 0;
+                border: none;
+                border-radius: 0.4rem;
+                cursor: pointer;
+                aspect-ratio: 4 / 3;
+                background: rgba(255, 255, 255, 0.08);
+                overflow: hidden;
+
+                img {
+                    width: 100%;
+                    height: 100%;
+                    object-fit: cover;
+                }
+
+                &:hover {
+                    box-shadow: 0 0 0 2px var(--accent-background-color);
+                }
+            }
+        }
+
+        .gif-credit {
+            font-size: 0.7rem;
+            text-align: right;
+            opacity: 0.55;
+        }
+    }
+
     .composer {
         display: flex;
         gap: 0.5rem;
@@ -129,6 +190,17 @@
 
             &:focus {
                 border-color: var(--accent-background-color);
+            }
+        }
+
+        .send.gif-button {
+            padding: 0 0.8rem;
+            color: var(--foreground-color-primary, #fff);
+            background: rgba(255, 255, 255, 0.1);
+
+            &.active {
+                color: var(--accent-foreground-color);
+                background: var(--accent-background-color);
             }
         }
 

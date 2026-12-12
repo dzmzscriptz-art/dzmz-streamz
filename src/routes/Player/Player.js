@@ -22,6 +22,7 @@ const Error = require('./Error');
 const ControlBar = require('./ControlBar');
 const NextVideoPopup = require('./NextVideoPopup');
 const { default: CreditsRec } = require('./CreditsRec');
+const { default: Soundtrack } = require('./Soundtrack');
 const { detectCredits, getRememberedCredits, rememberCredits } = require('stremio/common/creditsDetect');
 const StatisticsMenu = require('./StatisticsMenu');
 const OptionsMenu = require('./OptionsMenu');
@@ -1558,6 +1559,18 @@ const Player = () => {
                     null
             }
             <PlayerPartyOverlay controlsHidden={overlayHidden} />
+            {
+                !isEpg && !creditsRecOpen ?
+                    <Soundtrack
+                        name={metaItemContent?.name ?? null}
+                        year={typeof metaItemContent?.releaseInfo === 'string' ? metaItemContent.releaseInfo.slice(0, 4) : null}
+                        season={player.seriesInfo?.season ?? null}
+                        paused={video.state.paused === true}
+                        controlsHidden={overlayHidden}
+                    />
+                    :
+                    null
+            }
             <DzmzTools
                 video={video}
                 stream={player.selected?.stream ?? null}

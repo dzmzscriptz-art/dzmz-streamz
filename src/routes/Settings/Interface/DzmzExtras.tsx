@@ -3,6 +3,7 @@ import { MultiselectMenu, Toggle } from 'stremio/components';
 import { WALL_STYLES, setExtras, useExtras, type WallStyle } from 'stremio/common/extras';
 import { playWhoosh } from 'stremio/common/sfx';
 import { Group, Row } from '../components';
+import GiphyKey from './GiphyKey';
 
 const COUNTDOWNS = [3, 5, 10, 15].map((seconds) => ({ value: String(seconds), label: `${seconds} seconds` }));
 
@@ -76,6 +77,7 @@ const DzmzExtras = () => {
             >
                 <Toggle aria-label={'Suggest a movie at the end credits'} checked={extras.creditsRec !== false} onClick={() => setExtras({ creditsRec: extras.creditsRec === false })} />
             </Row>
+            <GiphyKey />
             <Row
                 rowId={'extrasCapture'}
                 label={'Screenshot and GIF maker'}

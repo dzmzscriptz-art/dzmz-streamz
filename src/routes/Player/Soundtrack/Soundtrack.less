@@ -1,0 +1,176 @@
+.soundtrack-pill {
+    position: absolute;
+    left: 2rem;
+    bottom: 9rem;
+    z-index: 3;
+    padding: 0.6rem 1.1rem;
+    border: none;
+    border-radius: 2rem;
+    font: inherit;
+    font-weight: 800;
+    cursor: pointer;
+    color: #fff;
+    background: rgba(10, 10, 20, 0.7);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15);
+
+    &:hover {
+        color: var(--accent-foreground-color);
+        background: var(--accent-background-color);
+    }
+}
+
+.soundtrack-panel {
+    position: absolute;
+    top: 5.5rem;
+    right: 1.5rem;
+    bottom: 8rem;
+    z-index: 4;
+    width: min(26rem, 90vw);
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+    padding: 1.1rem;
+    border-radius: 1rem;
+    color: #fff;
+    background: rgba(10, 10, 20, 0.88);
+    backdrop-filter: blur(12px);
+
+    button {
+        border: none;
+        font: inherit;
+        cursor: pointer;
+        color: inherit;
+    }
+
+    .head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+
+        .heading {
+            font-size: 1.2rem;
+            font-weight: 900;
+        }
+
+        .close {
+            width: 2rem;
+            height: 2rem;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.1);
+        }
+    }
+
+    .note {
+        opacity: 0.8;
+        line-height: 1.45;
+    }
+
+    .album {
+        display: flex;
+        align-items: center;
+        gap: 0.8rem;
+
+        img {
+            width: 4.5rem;
+            height: 4.5rem;
+            border-radius: 0.5rem;
+            object-fit: cover;
+        }
+
+        .album-title {
+            font-weight: 800;
+            line-height: 1.25;
+        }
+
+        .album-meta {
+            margin-top: 0.2rem;
+            font-size: 0.82rem;
+            opacity: 0.7;
+        }
+    }
+
+    .tracks {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 0.2rem;
+
+        .track {
+            display: flex;
+            align-items: center;
+            gap: 0.7rem;
+            padding: 0.4rem 0.5rem;
+            border-radius: 0.6rem;
+
+            &:hover, &.playing {
+                background: rgba(255, 255, 255, 0.08);
+            }
+
+            &.playing .track-title {
+                color: var(--accent-background-color);
+            }
+
+            .play {
+                flex: none;
+                width: 2rem;
+                height: 2rem;
+                border-radius: 50%;
+                font-size: 0.75rem;
+                color: var(--accent-foreground-color);
+                background: var(--accent-background-color);
+
+                &:disabled {
+                    opacity: 0.3;
+                    cursor: default;
+                }
+            }
+
+            .track-info {
+                flex: 1 1 auto;
+                min-width: 0;
+
+                .track-title, .track-artist {
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+
+                .track-title {
+                    font-weight: 700;
+                }
+
+                .track-artist {
+                    font-size: 0.8rem;
+                    opacity: 0.65;
+                }
+            }
+
+            .track-time {
+                flex: none;
+                font-size: 0.8rem;
+                opacity: 0.6;
+            }
+        }
+    }
+
+    .links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+
+        button {
+            padding: 0.5rem 0.9rem;
+            border-radius: 0.6rem;
+            font-size: 0.85rem;
+            font-weight: 700;
+            background: rgba(255, 255, 255, 0.12);
+
+            &:hover {
+                background: rgba(255, 255, 255, 0.2);
+            }
+        }
+    }
+}

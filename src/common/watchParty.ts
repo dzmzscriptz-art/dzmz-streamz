@@ -24,7 +24,7 @@ export type PartyMember = {
 // the host holding everyone: before starting (ready check), counting down, or waiting for someone buffering
 export type PartyGate = { videoKey: string, phase: 'waiting' | 'countdown' | 'lag', time: number, waitingFor: string[], waitingIds: string[] };
 export type PlayerStatus = { videoKey: string | null, ready: boolean, buffering: boolean };
-export type PartyMessage = { id: string, name: string, text: string, at: number, system?: boolean };
+export type PartyMessage = { id: string, name: string, text: string, at: number, system?: boolean, gif?: { url: string, width: number, height: number } };
 // which release is playing - never the link itself, so nobody's debrid account is shared
 export type PartyRelease = {
     label: string,
@@ -417,6 +417,14 @@ export const sendChat = (text: string) => {
     const trimmed = text.trim().slice(0, 500);
     if (!trimmed || state.status !== 'connected') return;
     const message: PartyMessage = { id: uid(), name: myName(), text: trimmed, at: Date.now() };
+    addMessage(message);
+    send({ t: 'chat', message });
+};
+
+// a GIF in the chat (GIPHY): friends on an older version see "[GIF]"
+export const sendGif = (gif: { url: string, width: number, height: number }) => {
+    if (state.status !== 'connected' || typeof gif.url !== 'string') return;
+    const message: PartyMessage = { id: uid(), name: myName(), text: '[GIF]', at: Date.now(), gif: { url: gif.url, width: Math.round(gif.width), height: Math.round(gif.height) } };
     addMessage(message);
     send({ t: 'chat', message });
 };

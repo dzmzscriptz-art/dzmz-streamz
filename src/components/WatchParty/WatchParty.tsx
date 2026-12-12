@@ -8,6 +8,7 @@ import {
     onPartySyncRequest,
     requestSync,
     sendChat,
+    sendGif,
     sendPlayback,
     sendReaction,
     shareNowWatching,
@@ -23,6 +24,7 @@ import {
     type Reaction,
 } from 'stremio/common/watchParty';
 import { createLocalStore } from 'stremio/common/localStore';
+import { isGiphyUrl, searchGifs, useGiphyKey, type Gif } from 'stremio/common/giphy';
 import styles from './WatchParty.less';
 
 // what each person sees during a party, just on their own screen
@@ -75,9 +77,66 @@ const stopKeys = (event: React.KeyboardEvent) => {
     event.stopPropagation();
 };
 
+// GIF picker (GIPHY): trending first, search as you type
+const GifPicker = ({ onPick, onClose }: { onPick: (gif: Gif) => void, onClose: () => void }) => {
+    const key = useGiphyKey();
+    const [query, setQuery] = useState('');
+    const [gifs, setGifs] = useState<Gif[] | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    useEffect(() => {
+        if (!key) return undefined;
+        let alive = true;
+        setError(null);
+        const timer = window.setTimeout(() => {
+            searchGifs(query, key)
+                .then((found) => alive && setGifs(found))
+                .catch((problem) => alive && setError(problem instanceof Error ? problem.message : String(problem)));
+        }, query ? 450 : 0);
+        return () => {
+            alive = false;
+            window.clearTimeout(timer);
+        };
+    }, [query, key]);
+    return (
+        <div className={styles['gif-picker']} onMouseDown={(event) => event.stopPropagation()}>
+            {
+                !key ?
+                    <div className={styles['gif-note']}>
+                        Add your free GIPHY key in <a href={'#/settings'}>Settings</a> (DZMZ extras) to send GIFs.
+                    </div>
+                    :
+                    <>
+                        <input
+                            className={styles['input']}
+                            value={query}
+                            autoFocus
+                            placeholder={'Search GIPHY'}
+                            onChange={(event) => setQuery(event.target.value)}
+                            onKeyDown={(event) => {
+                                event.stopPropagation();
+                                if (event.key === 'Escape') onClose();
+                            }}
+                            onKeyUp={stopKeys}
+                        />
+                        {error ? <div className={styles['gif-note']}>{error}</div> : null}
+                        <div className={styles['gif-grid']}>
+                            {(gifs ?? []).map((gif) => (
+                                <button key={gif.id} type={'button'} className={styles['gif-cell']} title={gif.title} onClick={() => onPick(gif)}>
+                                    <img src={gif.preview} alt={gif.title} loading={'lazy'} />
+                                </button>
+                            ))}
+                        </div>
+                        <div className={styles['gif-credit']}>Powered by GIPHY</div>
+                    </>
+            }
+        </div>
+    );
+};
+
 export const PartyChat = ({ className, compact = false }: { className?: string, compact?: boolean }) => {
     const party = useParty();
     const [text, setText] = useState('');
+    const [gifOpen, setGifOpen] = useState(false);
     const listRef = useRef<HTMLDivElement>(null);
     useEffect(() => markChatVisible(), []);
     useEffect(() => {
@@ -99,12 +158,39 @@ export const PartyChat = ({ className, compact = false }: { className?: string, 
                         :
                         <div key={message.id} className={styles['message']}>
                             <span className={styles['name']}>{message.name}</span>
-                            <span className={styles['text']}>{message.text}</span>
+                            {
+                                message.gif && isGiphyUrl(message.gif.url) ?
+                                    <img
+                                        className={styles['chat-gif']}
+                                        src={message.gif.url}
+                                        alt={'GIF'}
+                                        style={{ aspectRatio: `${Math.max(1, message.gif.width)} / ${Math.max(1, message.gif.height)}` }}
+                                        onLoad={() => {
+                                            const list = listRef.current;
+                                            if (list) list.scrollTop = list.scrollHeight;
+                                        }}
+                                    />
+                                    :
+                                    <span className={styles['text']}>{message.text}</span>
+                            }
                         </div>
                 ))}
             </div>
             <ReactionBar />
+            {
+                gifOpen ?
+                    <GifPicker
+                        onPick={(gif) => {
+                            sendGif(gif);
+                            setGifOpen(false);
+                        }}
+                        onClose={() => setGifOpen(false)}
+                    />
+                    :
+                    null
+            }
             <form className={styles['composer']} onSubmit={submit}>
+                <button type={'button'} className={classNames(styles['send'], styles['gif-button'], { [styles['active']]: gifOpen })} onClick={() => setGifOpen((value) => !value)} title={'Send a GIF'}>GIF</button>
                 <input
                     className={styles['input']}
                     value={text}
