@@ -26,7 +26,8 @@ const ALLOWED_REDIRECTS: RegExp[] = [
     routesRegexp.metadetails.regexp,
 ];
 
-const toWarningHref = (url: string) => `https://www.stremio.com/warning#${encodeURIComponent(url)}`;
+// links open straight away (no "you are leaving Stremio" page)
+const toWarningHref = (url: string) => url;
 
 const parseUrl = (value: string): URL | null => {
     try {

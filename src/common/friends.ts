@@ -323,7 +323,7 @@ const handle = (id: string, message: Wire) => {
         case 'weather-req': {
             if (!isFriend(id)) break;
             const settings = getWeatherSettings();
-            if (!settings.enabled || !settings.share || !settings.place) {
+            if (!settings.share || !settings.place) {
                 sendTo(id, { t: 'weather-hidden' });
                 break;
             }

@@ -1,5 +1,4 @@
 import React, { createContext, useContext } from 'react';
-import { WHITELISTED_HOSTS } from 'stremio/common/CONSTANTS';
 import { name, isMobile } from './device';
 import useShell from './shell/useShell';
 
@@ -21,13 +20,10 @@ const PlatformProvider = ({ children }: Props) => {
 
     const openExternal = (url: string) => {
         try {
-            const { hostname } = new URL(url);
-            const isWhitelisted = WHITELISTED_HOSTS.some((host: string) =>
-                hostname === host || hostname.endsWith('.' + host)
-            );
-            const finalUrl = !isWhitelisted ? `https://www.stremio.com/warning#${encodeURIComponent(url)}` : url;
-
-            window.open(finalUrl, '_blank');
+            // opens the site straight away (no "you are leaving Stremio" page); only web links
+            const { protocol } = new URL(url);
+            if (protocol !== 'https:' && protocol !== 'http:') return;
+            window.open(url, '_blank');
         } catch (e) {
             console.error('Failed to parse external url:', e);
         }

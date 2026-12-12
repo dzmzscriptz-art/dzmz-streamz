@@ -56,7 +56,7 @@ const WeatherSettings = () => {
                 <Toggle aria-label={'Weather picks on the Board'} checked={settings.enabled} onClick={() => setWeatherSettings({ enabled: !settings.enabled })} />
             </Row>
             {
-                settings.enabled ?
+                settings.enabled || settings.share ?
                     <>
                         <Row
                             rowId={'weatherPlace'}
@@ -92,7 +92,7 @@ const WeatherSettings = () => {
                                 :
                                 null
                         }
-                        <Row rowId={'weatherShare'} label={'Share my weather with friends'} description={'Friends see your weather and town next to your name (only the place you set here).'}>
+                        <Row rowId={'weatherShare'} label={'Share my weather with friends'} description={'Friends see your weather and town next to your name (only the place you set here). Same switch as in Friends & privacy.'}>
                             <Toggle aria-label={'Share my weather with friends'} checked={settings.share} onClick={() => setWeatherSettings({ share: !settings.share })} />
                         </Row>
                         <Row rowId={'weatherCredit'} label={'Weather data by Open-Meteo.com'} description={'Free weather service, no account needed.'}>
