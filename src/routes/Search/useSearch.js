@@ -31,8 +31,10 @@ const useSearch = (queryParams) => {
     //         }
     //     };
     // }, [queryParams.get('search')]);
+    // DZMZ: only the searched words matter (opening an actor adds other things to the address)
+    const searchedWords = queryParams.get('search') ?? queryParams.get('query');
     const action = React.useMemo(() => {
-        const query = queryParams.get('search') ?? queryParams.get('query');
+        const query = searchedWords;
         if (query?.length > 0) {
             return {
                 action: 'Load',
@@ -50,7 +52,7 @@ const useSearch = (queryParams) => {
                 action: 'Unload'
             };
         }
-    }, [queryParams]);
+    }, [searchedWords]);
     const loadRange = React.useCallback((range) => {
         core.transport.dispatch({
             action: 'CatalogsWithExtra',

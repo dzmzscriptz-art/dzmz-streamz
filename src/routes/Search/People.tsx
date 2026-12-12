@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import classnames from 'classnames';
 import { MetaItem } from 'stremio/components';
-import { personCredits, searchPeople, type Credit, type Person } from 'stremio/common/people';
+import { useSearchParams } from 'react-router-dom';
+import { getPerson, personCredits, searchPeople, type Credit, type Person } from 'stremio/common/people';
 import styles from './People.less';
 
 type Kind = 'all' | 'movie' | 'series';
@@ -18,10 +19,27 @@ const Photo = ({ person, className }: { person: Person, className: string }) => 
 };
 
 // everything one actor is in
-const PersonPanel = ({ person, onClose }: { person: Person, onClose: () => void }) => {
+const PersonPanel = ({ person, kind, onKind, onClose }: { person: Person, kind: Kind, onKind: (kind: Kind) => void, onClose: () => void }) => {
     const [credits, setCredits] = useState<Credit[] | null>(null);
     const [error, setError] = useState<string | null>(null);
-    const [kind, setKind] = useState<Kind>('all');
+    // the list scrolls back to where it was when you come back to this actor
+    const scrollKey = `dzmz-person-scroll-${person.id}`;
+    const listRef = React.useRef<HTMLDivElement>(null);
+    React.useLayoutEffect(() => {
+        if (!credits || !listRef.current) return;
+        try {
+            listRef.current.scrollTop = Number(sessionStorage.getItem(scrollKey) || 0);
+        } catch {
+            // ignore
+        }
+    }, [credits, scrollKey]);
+    const rememberScroll = () => {
+        try {
+            if (listRef.current) sessionStorage.setItem(scrollKey, String(listRef.current.scrollTop));
+        } catch {
+            // ignore
+        }
+    };
     useEffect(() => {
         let alive = true;
         personCredits(person.id)
@@ -55,12 +73,12 @@ const PersonPanel = ({ person, onClose }: { person: Person, onClose: () => void 
                 </div>
                 <div className={styles['tabs']}>
                     {(['all', 'movie', 'series'] as Kind[]).map((value) => (
-                        <button key={value} type={'button'} className={classnames({ [styles['on']]: kind === value })} onClick={() => setKind(value)}>
+                        <button key={value} type={'button'} className={classnames({ [styles['on']]: kind === value })} onClick={() => onKind(value)}>
                             {value === 'all' ? 'All' : value === 'movie' ? 'Movies' : 'Shows'}
                         </button>
                     ))}
                 </div>
-                <div className={styles['credits']}>
+                <div ref={listRef} className={styles['credits']} onScroll={rememberScroll}>
                     {
                         error ?
                             <div className={styles['note']}>Couldn't load their movies and shows right now ({error}).</div>
@@ -73,7 +91,7 @@ const PersonPanel = ({ person, onClose }: { person: Person, onClose: () => void 
                                     :
                                     <div className={styles['grid']}>
                                         {shown.map((credit) => (
-                                            <div key={credit.id} className={styles['cell']} onClick={onClose}>
+                                            <div key={credit.id} className={styles['cell']}>
                                                 <MetaItem
                                                     type={credit.type}
                                                     name={credit.year ? `${credit.name} (${credit.year})` : credit.name}
@@ -97,6 +115,31 @@ const PersonPanel = ({ person, onClose }: { person: Person, onClose: () => void 
 const People = ({ query }: { query: string }) => {
     const [people, setPeople] = useState<Person[]>([]);
     const [open, setOpen] = useState<Person | null>(null);
+    const [params, setParams] = useSearchParams();
+    const openId = params.get('person');
+    const tab = params.get('ptab');
+    const kind: Kind = tab === 'movie' || tab === 'series' ? tab : 'all';
+    const setAddress = (changes: Record<string, string | null>) => {
+        const next = new URLSearchParams(params);
+        Object.entries(changes).forEach(([key, value]) => {
+            if (value === null) next.delete(key);
+            else next.set(key, value);
+        });
+        setParams(next, { replace: true });
+    };
+    // the actor in the address (also after coming back from one of their titles)
+    useEffect(() => {
+        if (!openId) {
+            setOpen(null);
+            return undefined;
+        }
+        if (open?.id === openId) return undefined;
+        let alive = true;
+        getPerson(openId).then((person) => alive && setOpen(person)).catch(() => undefined);
+        return () => {
+            alive = false;
+        };
+    }, [openId]);
     useEffect(() => {
         let alive = true;
         setPeople([]);
@@ -114,7 +157,10 @@ const People = ({ query }: { query: string }) => {
                         <div className={styles['row-title']}>Actors</div>
                         <div className={styles['row']}>
                             {people.map((person) => (
-                                <button key={person.id} type={'button'} className={styles['person']} onClick={() => setOpen(person)} title={person.description ?? person.name}>
+                                <button key={person.id} type={'button'} className={styles['person']} onClick={() => {
+                                    setOpen(person);
+                                    setAddress({ person: person.id, ptab: null });
+                                }} title={person.description ?? person.name}>
                                     <Photo person={person} className={styles['photo']} />
                                     <span className={styles['name']}>{person.name}</span>
                                 </button>
@@ -124,7 +170,20 @@ const People = ({ query }: { query: string }) => {
                     :
                     null
             }
-            {open ? <PersonPanel person={open} onClose={() => setOpen(null)} /> : null}
+            {
+                open && openId === open.id ?
+                    <PersonPanel
+                        person={open}
+                        kind={kind}
+                        onKind={(value) => setAddress({ ptab: value === 'all' ? null : value })}
+                        onClose={() => {
+                            setOpen(null);
+                            setAddress({ person: null, ptab: null });
+                        }}
+                    />
+                    :
+                    null
+            }
         </div>
     );
 };

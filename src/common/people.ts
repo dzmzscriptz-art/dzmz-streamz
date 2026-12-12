@@ -27,6 +27,29 @@ const commonsPhoto = (file: unknown) => (typeof file === 'string' && file ?
     null);
 
 const peopleCache = new Map<string, Person[]>();
+const personById = new Map<string, Person>();
+
+const toPerson = (id: string, entity: any): Person | null => {
+    const name = entity?.labels?.en?.value;
+    if (typeof name !== 'string') return null;
+    return {
+        id,
+        name,
+        description: typeof entity?.descriptions?.en?.value === 'string' ? entity.descriptions.en.value : null,
+        photo: commonsPhoto(entity?.claims?.P18?.[0]?.mainsnak?.datavalue?.value),
+    };
+};
+
+// one person by their Wikidata id (used when coming back to an open actor)
+export const getPerson = async (id: string): Promise<Person | null> => {
+    if (!/^Q\d+$/.test(id)) return null;
+    const known = personById.get(id);
+    if (known) return known;
+    const entities = await getJson(`${API}?action=wbgetentities&ids=${id}&props=claims|labels|descriptions&languages=en&format=json&origin=*`);
+    const person = toPerson(id, entities?.entities?.[id]);
+    if (person) personById.set(id, person);
+    return person;
+};
 
 export const searchPeople = async (query: string): Promise<Person[]> => {
     const text = query.trim();
@@ -44,14 +67,10 @@ export const searchPeople = async (query: string): Promise<Person[]> => {
         const isHuman = (claims.P31 ?? []).some((claim: any) => claim?.mainsnak?.datavalue?.value?.id === 'Q5');
         const jobs: string[] = (claims.P106 ?? []).map((claim: any) => claim?.mainsnak?.datavalue?.value?.id).filter(Boolean);
         if (!isHuman || !jobs.some((job) => ACTOR_JOBS.has(job))) return;
-        const name = entity?.labels?.en?.value;
-        if (typeof name !== 'string') return;
-        people.push({
-            id,
-            name,
-            description: typeof entity?.descriptions?.en?.value === 'string' ? entity.descriptions.en.value : null,
-            photo: commonsPhoto(claims.P18?.[0]?.mainsnak?.datavalue?.value),
-        });
+        const person = toPerson(id, entity);
+        if (!person) return;
+        personById.set(id, person);
+        people.push(person);
     });
     const result = people.slice(0, 20);
     peopleCache.set(text.toLowerCase(), result);
