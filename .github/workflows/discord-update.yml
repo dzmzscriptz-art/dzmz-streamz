@@ -46,6 +46,11 @@ jobs:
           // the title names what the update is about ("Music update", "Watch Party fixes"...)
           // a commit line "Title: ..." sets it by hand
           let custom = null;
+          let version = null;
+          for (const commit of commits) {
+              const match = String(commit.message || '').match(/^\s*Version:\s*v?([0-9][0-9.]*)\s*$/im);
+              if (match && !/\[skip discord\]/i.test(commit.message)) version = match[1];
+          }
           for (const commit of commits) {
               const match = String(commit.message || '').match(/^\s*Title:\s*(.+)$/im);
               if (match && !/\[skip discord\]/i.test(commit.message)) custom = match[1].trim();
@@ -92,7 +97,7 @@ jobs:
           const body = {
               username: 'DZMZ STREAMZ',
               embeds: [{
-                  title: `🎬 DZMZ STREAMZ v1.${process.env.VERSION_NUMBER} - ${headline}`,
+                  title: `🎬 DZMZ STREAMZ v${version || `1.${process.env.VERSION_NUMBER}`} - ${headline}`,
                   description,
                   color: 0x5fe3ee,
                   footer: { text: 'Open the app and it updates by itself' },
