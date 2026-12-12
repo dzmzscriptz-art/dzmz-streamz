@@ -24,8 +24,7 @@ import {
     type Reaction,
 } from 'stremio/common/watchParty';
 import { createLocalStore } from 'stremio/common/localStore';
-import { isGiphyUrl } from 'stremio/common/giphy';
-import GifPicker from './GifPicker';
+import { isGiphyUrl, searchGifs, useGiphyKey, type Gif } from 'stremio/common/giphy';
 import { useExtras } from 'stremio/common/extras';
 import styles from './WatchParty.less';
 
@@ -80,20 +79,66 @@ const stopKeys = (event: React.KeyboardEvent) => {
 };
 
 // GIF picker (GIPHY): trending first, search as you type
+const GifPicker = ({ onPick, onClose }: { onPick: (gif: Gif) => void, onClose: () => void }) => {
+    const key = useGiphyKey();
+    const [query, setQuery] = useState('');
+    const [gifs, setGifs] = useState<Gif[] | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    useEffect(() => {
+        if (!key) return undefined;
+        let alive = true;
+        setError(null);
+        const timer = window.setTimeout(() => {
+            searchGifs(query, key)
+                .then((found) => alive && setGifs(found))
+                .catch((problem) => alive && setError(problem instanceof Error ? problem.message : String(problem)));
+        }, query ? 450 : 0);
+        return () => {
+            alive = false;
+            window.clearTimeout(timer);
+        };
+    }, [query, key]);
+    return (
+        <div className={styles['gif-picker']} onMouseDown={(event) => event.stopPropagation()}>
+            {
+                !key ?
+                    <div className={styles['gif-note']}>
+                        Add your free GIPHY key in <a href={'#/settings'}>Settings</a> (DZMZ extras) to send GIFs.
+                    </div>
+                    :
+                    <>
+                        <input
+                            className={styles['input']}
+                            value={query}
+                            autoFocus
+                            placeholder={'Search GIPHY'}
+                            onChange={(event) => setQuery(event.target.value)}
+                            onKeyDown={(event) => {
+                                event.stopPropagation();
+                                if (event.key === 'Escape') onClose();
+                            }}
+                            onKeyUp={stopKeys}
+                        />
+                        {error ? <div className={styles['gif-note']}>{error}</div> : null}
+                        <div className={styles['gif-grid']}>
+                            {(gifs ?? []).map((gif) => (
+                                <button key={gif.id} type={'button'} className={styles['gif-cell']} title={gif.title} onClick={() => onPick(gif)}>
+                                    <img src={gif.preview} alt={gif.title} loading={'lazy'} />
+                                </button>
+                            ))}
+                        </div>
+                        <div className={styles['gif-credit']}>Powered by GIPHY</div>
+                    </>
+            }
+        </div>
+    );
+};
+
 export const PartyChat = ({ className, compact = false }: { className?: string, compact?: boolean }) => {
     const party = useParty();
     const [text, setText] = useState('');
     const [gifOpen, setGifOpen] = useState(false);
     const gifsOn = useExtras().partyGifs !== false;
-    const closeGifs = useCallback(() => setGifOpen(false), []);
-    // the GIF picker ends right above the message bar
-    const composerRef = useRef<HTMLFormElement>(null);
-    const [gifBottom, setGifBottom] = useState(56);
-    useEffect(() => {
-        const composer = composerRef.current;
-        const chat = composer?.parentElement;
-        if (gifOpen && composer && chat) setGifBottom(Math.max(0, chat.clientHeight - composer.offsetTop + 8));
-    }, [gifOpen]);
     const listRef = useRef<HTMLDivElement>(null);
     useEffect(() => markChatVisible(), []);
     useEffect(() => {
@@ -106,7 +151,7 @@ export const PartyChat = ({ className, compact = false }: { className?: string, 
         setText('');
     };
     return (
-        <div className={classNames(className, styles['chat'], { [styles['compact']]: compact })} style={{ '--gif-bottom': `${gifBottom}px` } as React.CSSProperties}>
+        <div className={classNames(className, styles['chat'], { [styles['compact']]: compact })}>
             <div ref={listRef} className={styles['messages']}>
                 {party.messages.length === 0 ? <div className={styles['empty']}>No messages yet. Say hi!</div> : null}
                 {party.messages.map((message) => (
@@ -141,13 +186,13 @@ export const PartyChat = ({ className, compact = false }: { className?: string, 
                             sendGif(gif);
                             setGifOpen(false);
                         }}
-                        onClose={closeGifs}
+                        onClose={() => setGifOpen(false)}
                     />
                     :
                     null
             }
-            <form ref={composerRef} className={styles['composer']} onSubmit={submit}>
-                {gifsOn ? <button type={'button'} data-gif-toggle={true} className={classNames(styles['send'], styles['gif-button'], { [styles['active']]: gifOpen })} onClick={() => setGifOpen((value) => !value)} title={'Send a GIF'}>GIF</button> : null}
+            <form className={styles['composer']} onSubmit={submit}>
+                {gifsOn ? <button type={'button'} className={classNames(styles['send'], styles['gif-button'], { [styles['active']]: gifOpen })} onClick={() => setGifOpen((value) => !value)} title={'Send a GIF'}>GIF</button> : null}
                 <input
                     className={styles['input']}
                     value={text}
