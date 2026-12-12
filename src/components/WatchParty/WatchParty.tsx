@@ -86,6 +86,14 @@ export const PartyChat = ({ className, compact = false }: { className?: string, 
     const [gifOpen, setGifOpen] = useState(false);
     const gifsOn = useExtras().partyGifs !== false;
     const closeGifs = useCallback(() => setGifOpen(false), []);
+    // the GIF picker ends right above the message bar
+    const composerRef = useRef<HTMLFormElement>(null);
+    const [gifBottom, setGifBottom] = useState(56);
+    useEffect(() => {
+        const composer = composerRef.current;
+        const chat = composer?.parentElement;
+        if (gifOpen && composer && chat) setGifBottom(Math.max(0, chat.clientHeight - composer.offsetTop + 8));
+    }, [gifOpen]);
     const listRef = useRef<HTMLDivElement>(null);
     useEffect(() => markChatVisible(), []);
     useEffect(() => {
@@ -98,7 +106,7 @@ export const PartyChat = ({ className, compact = false }: { className?: string, 
         setText('');
     };
     return (
-        <div className={classNames(className, styles['chat'], { [styles['compact']]: compact })}>
+        <div className={classNames(className, styles['chat'], { [styles['compact']]: compact })} style={{ '--gif-bottom': `${gifBottom}px` } as React.CSSProperties}>
             <div ref={listRef} className={styles['messages']}>
                 {party.messages.length === 0 ? <div className={styles['empty']}>No messages yet. Say hi!</div> : null}
                 {party.messages.map((message) => (
@@ -138,7 +146,7 @@ export const PartyChat = ({ className, compact = false }: { className?: string, 
                     :
                     null
             }
-            <form className={styles['composer']} onSubmit={submit}>
+            <form ref={composerRef} className={styles['composer']} onSubmit={submit}>
                 {gifsOn ? <button type={'button'} data-gif-toggle={true} className={classNames(styles['send'], styles['gif-button'], { [styles['active']]: gifOpen })} onClick={() => setGifOpen((value) => !value)} title={'Send a GIF'}>GIF</button> : null}
                 <input
                     className={styles['input']}
