@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import classNames from 'classnames';
 import { useNavigate } from 'react-router';
 import { usePlatform } from 'stremio/common/Platform';
-import { countdown, loadReleases, releaseLabel, type Release } from 'stremio/common/releases';
+import { countdown, loadReleases, releaseLabel, setTmdbKey, testTmdbKey, useTmdbKey, type Release } from 'stremio/common/releases';
 import styles from './Releases.less';
 
 type Tab = 'theaters' | 'soon';
@@ -21,6 +21,22 @@ const Releases = () => {
     const buttonRef = useRef<HTMLButtonElement>(null);
     const panelRef = useRef<HTMLDivElement>(null);
     const [position, setPosition] = useState({ top: 64, right: 16 });
+    const key = useTmdbKey();
+    const [draftKey, setDraftKey] = useState('');
+    const [keyStatus, setKeyStatus] = useState<string | null>(null);
+    const saveKey = async () => {
+        const value = draftKey.trim();
+        if (!value) return;
+        setKeyStatus('Checking the key...');
+        const result = await testTmdbKey(value);
+        if (result === true) {
+            setTmdbKey(value);
+            setKeyStatus(null);
+            setDraftKey('');
+        } else {
+            setKeyStatus(`Not saved: ${result}`);
+        }
+    };
 
     useLayoutEffect(() => {
         if (!open || !buttonRef.current) return undefined;
@@ -52,7 +68,7 @@ const Releases = () => {
 
     const loaded = tab === 'theaters' ? lists.boxOffice !== undefined : lists.soon !== undefined;
     useEffect(() => {
-        if (!open || loaded) return undefined;
+        if (!open || loaded || !key) return undefined;
         let alive = true;
         setError((current) => ({ ...current, [tab]: null }));
         const job = tab === 'theaters' ? loadReleases('theaters') : loadReleases('soon');
@@ -61,9 +77,14 @@ const Releases = () => {
         return () => {
             alive = false;
         };
-    }, [open, tab, loaded]);
+    }, [open, tab, loaded, key]);
 
     const openTitle = (item: Release) => {
+        if (!item.id.startsWith('tt')) {
+            // no IMDb page yet: show it on TMDB
+            platform.openExternal(item.tmdbUrl);
+            return;
+        }
         setOpen(false);
         navigate(`/metadetails/${item.type}/${item.id}`);
     };
@@ -135,6 +156,35 @@ const Releases = () => {
                         </div>
                         <div className={styles['body']}>
                             {
+                                !key ?
+                                    <div className={styles['message']}>
+                                        This list comes from TMDB (The Movie Database). It needs your own free TMDB key, pasted once.
+                                        <ol className={styles['steps']}>
+                                            <li>Press <b>Get a free key</b> and sign up (free), then confirm your email.</li>
+                                            <li>On the API page click <b>Create</b>, pick <b>Developer</b> and accept the terms.</li>
+                                            <li>Fill the short form: any app name, URL <b>http://localhost</b>, "personal app".</li>
+                                            <li>Copy the <b>API Key</b> and paste it below.</li>
+                                        </ol>
+                                        <div className={styles['key-row']}>
+                                            <input
+                                                type={'password'}
+                                                value={draftKey}
+                                                placeholder={'Paste your TMDB API Key'}
+                                                spellCheck={false}
+                                                autoComplete={'off'}
+                                                onChange={(event) => setDraftKey(event.target.value)}
+                                                onKeyDown={(event) => {
+                                                    event.stopPropagation();
+                                                    if (event.key === 'Enter') saveKey();
+                                                }}
+                                            />
+                                            <button type={'button'} className={styles['retry']} onClick={() => platform.openExternal('https://www.themoviedb.org/settings/api')}>Get a free key</button>
+                                            <button type={'button'} className={styles['retry']} disabled={!draftKey.trim()} onClick={saveKey}>Save</button>
+                                        </div>
+                                        {keyStatus ? <div className={styles['key-status']}>{keyStatus}</div> : null}
+                                        <div className={styles['key-status']}>You can also change or remove it in Settings.</div>
+                                    </div>
+                                    :
                                 error[tab] ?
                                     <div className={styles['message']}>
                                         Couldn't load this list right now ({error[tab]}).
@@ -152,7 +202,7 @@ const Releases = () => {
                                                 {
                                                     (lists.boxOffice ?? []).length > 0 ?
                                                         <>
-                                                            <div className={styles['section']}>Top of the box office this weekend</div>
+                                                            <div className={styles['section']}>Most popular in theaters now</div>
                                                             <div className={styles['grid']}>{(lists.boxOffice ?? []).map((item) => card(item, 'showtimes'))}</div>
                                                         </>
                                                         :
@@ -161,7 +211,7 @@ const Releases = () => {
                                                 {
                                                     (lists.recent ?? []).length > 0 ?
                                                         <>
-                                                            <div className={styles['section']}>New movies (last 6 weeks, theaters or streaming)</div>
+                                                            <div className={styles['section']}>Also playing</div>
                                                             <div className={styles['grid']}>{(lists.recent ?? []).map((item) => card(item, 'showtimes'))}</div>
                                                         </>
                                                         :
@@ -175,7 +225,7 @@ const Releases = () => {
                                                 <div className={styles['message']}>Nothing here right now.</div>
                             }
                         </div>
-                        <div className={styles['footer']}>Lists from IMDb · refreshed every few hours</div>
+                        <div className={styles['footer']}>Lists from TMDB · This product uses the TMDB API but is not endorsed or certified by TMDB.</div>
                     </div>,
                     document.body
                 ) : null

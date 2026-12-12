@@ -130,9 +130,6 @@ const handler = (req, res) => {
     if ((req.url || '').startsWith('/dzmz/credits?')) {
         return creditsHandler(req, res);
     }
-    if ((req.url || '').startsWith('/dzmz/releases?')) {
-        return releasesHandler(req, res);
-    }
     if ((req.url || '').startsWith('/dzmz/imdb-similar?')) {
         return similarHandler(req, res);
     }
@@ -308,84 +305,6 @@ const similarHandler = async (req, res) => {
         similarCache.set(id, { at: Date.now(), items });
         return json(200, items);
     } catch (error) {
-        return json(502, { error: error && error.message ? error.message : String(error) });
-    }
-};
-
-// "In theaters" and "Coming soon" (top bar button), from IMDb
-const releasesCache = new Map();
-const RELEASE_FIELDS = `${TITLE_FIELDS} releaseDate { day month year }`;
-const isoDay = (offsetDays) => new Date(Date.now() + offsetDays * 86400000).toISOString().slice(0, 10);
-// finds every title with its release date, in order
-const collectReleases = (root, type) => {
-    const items = [];
-    const seen = new Set();
-    collectTitles(root, (id, data) => {
-        if (seen.has(id)) return;
-        seen.add(id);
-        items.push({ id, ...data, type: data.type || type, released: null });
-    });
-    const dates = new Map();
-    const walk = (node, depth) => {
-        if (!node || typeof node !== 'object' || depth > 40) return;
-        if (Array.isArray(node)) return node.forEach((child) => walk(child, depth + 1));
-        if (typeof node.id === 'string' && /^tt\d+$/.test(node.id) && node.releaseDate && node.releaseDate.year) {
-            const { year, month, day } = node.releaseDate;
-            dates.set(node.id, [year, month ? String(month).padStart(2, '0') : null, month && day ? String(day).padStart(2, '0') : null].filter(Boolean).join('-'));
-        }
-        Object.values(node).forEach((child) => walk(child, depth + 1));
-    };
-    walk(root, 0);
-    items.forEach((item) => {
-        item.released = dates.get(item.id) || null;
-    });
-    return items;
-};
-const releaseSearch = (start, end, types, first) => `query { advancedTitleSearch(first: ${first}, constraints: { releaseDateConstraint: { releaseDateRange: { start: "${start}", end: "${end}" } }, titleTypeConstraint: { anyTitleTypeIds: ${JSON.stringify(types)} } }, sort: { sortBy: POPULARITY, sortOrder: ASC }) { edges { node { title { ${RELEASE_FIELDS} } } } } }`;
-const loadReleases = async (kind) => {
-    if (kind === 'theaters') {
-        const [boxOffice, recent] = await Promise.allSettled([
-            postGraphql({ query: `query { boxOfficeWeekendChart(limit: 10) { entries { title { ${RELEASE_FIELDS} } } } }` }),
-            postGraphql({ query: releaseSearch(isoDay(-42), isoDay(0), ['movie'], 60) }),
-        ]);
-        const top = boxOffice.status === 'fulfilled' ? collectReleases(boxOffice.value && boxOffice.value.data, 'movie') : [];
-        const ids = new Set(top.map((item) => item.id));
-        const fresh = recent.status === 'fulfilled' ? collectReleases(recent.value && recent.value.data, 'movie').filter((item) => !ids.has(item.id) && item.poster) : [];
-        if (top.length === 0 && fresh.length === 0) {
-            const reason = [boxOffice, recent].map((result) => result.status === 'rejected' && result.reason && result.reason.message).filter(Boolean)[0];
-            throw new Error(reason || 'IMDb had nothing');
-        }
-        return { boxOffice: top, recent: fresh };
-    }
-    let soon = [];
-    try {
-        const json = await postGraphql({ query: releaseSearch(isoDay(1), isoDay(365), ['movie', 'tvSeries', 'tvMiniSeries'], 120) });
-        soon = collectReleases(json && json.data, 'movie');
-    } catch (error) {
-        // fall back to IMDb's release calendar page
-        const html = await fetchText('https://www.imdb.com/calendar/?region=US');
-        const next = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
-        if (!next) throw error;
-        soon = collectReleases(JSON.parse(next[1]), 'movie');
-    }
-    const today = isoDay(0);
-    // the most talked-about upcoming titles, then by date
-    soon = soon.filter((item) => item.poster && (!item.released || (item.released.length === 10 ? item.released > today : item.released >= today.slice(0, item.released.length)))).slice(0, 80);
-    soon.sort((a, b) => (a.released || '9999').localeCompare(b.released || '9999'));
-    if (soon.length === 0) throw new Error('IMDb had nothing coming soon');
-    return { soon };
-};
-const releasesHandler = async (req, res) => {
-    const json = (status, body) => send(res, status, JSON.stringify(body), { 'content-type': 'application/json' });
-    const kind = new URL(req.url, 'http://localhost').searchParams.get('kind') === 'soon' ? 'soon' : 'theaters';
-    const cached = releasesCache.get(kind);
-    if (cached && Date.now() - cached.at < 3 * 60 * 60 * 1000) return json(200, cached.data);
-    try {
-        const data = await loadReleases(kind);
-        releasesCache.set(kind, { at: Date.now(), data });
-        return json(200, data);
-    } catch (error) {
-        if (cached) return json(200, cached.data);
         return json(502, { error: error && error.message ? error.message : String(error) });
     }
 };

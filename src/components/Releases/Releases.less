@@ -103,6 +103,46 @@
             text-align: center;
             opacity: 0.75;
 
+            .steps {
+                margin: 0.8rem auto;
+                max-width: 30rem;
+                padding-left: 1.4rem;
+                text-align: left;
+                line-height: 1.6;
+            }
+
+            .key-row {
+                display: flex;
+                flex-wrap: wrap;
+                justify-content: center;
+                gap: 0.5rem;
+
+                input {
+                    flex: 1 1 14rem;
+                    max-width: 22rem;
+                    padding: 0.5rem 0.8rem;
+                    border-radius: 0.6rem;
+                    border: 1px solid rgba(255, 255, 255, 0.15);
+                    outline: none;
+                    font: inherit;
+                    color: var(--foreground-color-primary);
+                    background: rgba(0, 0, 0, 0.25);
+
+                    &:focus {
+                        border-color: var(--accent-background-color);
+                    }
+                }
+
+                .retry {
+                    margin: 0;
+                }
+            }
+
+            .key-status {
+                margin-top: 0.6rem;
+                font-size: 0.8rem;
+            }
+
             .retry {
                 display: block;
                 margin: 0.8rem auto 0 auto;
