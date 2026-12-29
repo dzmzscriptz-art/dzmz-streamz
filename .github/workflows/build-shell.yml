@@ -1,0 +1,61 @@
+# Builds the DZMZ STREAMZ desktop program (a rebranded copy of Stremio's open-source
+# stremio-shell-ng, GPL v3) and publishes it as the "shell-latest" download, which the
+# launcher installs and keeps up to date.
+name: Build DZMZ STREAMZ program
+
+on:
+  push:
+    branches: [main]
+    paths: ['shell/**', '.github/workflows/build-shell.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+
+      - name: Get the original program source (pinned version)
+        shell: pwsh
+        run: |
+          $sha = (Get-Content shell/UPSTREAM.txt -Raw).Trim()
+          git clone https://github.com/Stremio/stremio-shell-ng upstream
+          git -C upstream checkout $sha
+
+      - name: Apply the DZMZ STREAMZ changes
+        run: python shell/patch.py upstream
+
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: stable
+          target: x86_64-pc-windows-msvc
+          cache-workspaces: upstream
+
+      - name: Build
+        working-directory: upstream
+        run: cargo build --release --target x86_64-pc-windows-msvc
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $dist = New-Item -ItemType Directory -Force dist
+          Copy-Item upstream/target/x86_64-pc-windows-msvc/release/dzmz-streamz.exe "dist/DZMZ STREAMZ.exe"
+          Copy-Item upstream/libmpv-2.dll dist/
+          # ffmpeg (used for end-credits detection) and the runtime files it needs
+          Get-ChildItem upstream/bin -File | Where-Object { $_.Name -ne 'stremio-runtime.exe' } | Copy-Item -Destination dist/
+          Copy-Item upstream/LICENSE.md, shell/NOTICE.txt, shell/UPSTREAM.txt dist/
+          "${{ github.run_number }}-${{ github.sha }}" | Set-Content dist/version.txt -NoNewline
+          Compress-Archive -Path dist/* -DestinationPath dzmz-shell.zip
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - name: Publish as the shell-latest download
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete shell-latest --yes --cleanup-tag 2>$null
+          gh release create shell-latest dzmz-shell.zip --title "DZMZ STREAMZ program (build ${{ github.run_number }})" --notes "Installed and updated automatically by the DZMZ STREAMZ launcher. Rebranded stremio-shell-ng (GPL v3), see NOTICE.txt." --latest=false --target ${{ github.sha }}

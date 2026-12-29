@@ -1,0 +1,16 @@
+DZMZ STREAMZ desktop program
+
+This program is a modified version of stremio-shell-ng, Stremio's open-source
+desktop program, Copyright (c) Smart Code OOD, licensed under the GNU General
+Public License v3 (see LICENSE.md). "Stremio" is a trademark of its owners;
+this program is not made or endorsed by them.
+
+Changes: name, icon and logo; opens the DZMZ STREAMZ page; no torrent server,
+no auto-updater, no Discord status; links open in the browser; its own data folder.
+
+Source code:
+  Original: https://github.com/Stremio/stremio-shell-ng  (commit in UPSTREAM.txt)
+  Changes:  https://github.com/dzmzscriptz-art/dzmz-streamz/tree/main/shell
+
+The bundled video player library (libmpv) and ffmpeg are open source under their
+own licenses (LGPL/GPL); they come unchanged from the stremio-shell-ng repository.
