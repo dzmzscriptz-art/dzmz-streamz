@@ -49,10 +49,15 @@ edit('src/main.rs',
 # --- no Stremio auto-updater (the DZMZ launcher keeps this program up to date)
 edit('src/stremio_app/app.rs', 'if msg == "check_for_update" {', 'if msg == "__dzmz_no_stremio_updater__" {')
 
-# --- no Discord "Playing Stremio" status
-edit('src/stremio_app/app.rs',
-     'if let Err(e) = discord_rpc.connect() {',
-     'if let Err(e) = Err::<(), &str>("Discord status is off in DZMZ STREAMZ") {')
+# --- no Discord "Playing Stremio" status (connecting always answers "off")
+edit('src/stremio_app/discord.rs',
+     '    pub fn connect(&self) -> Result<(), String> {\n        self.send(DiscordCommand::Connect)\n    }',
+     '    pub fn connect(&self) -> Result<(), String> {\n'
+     '        if false {\n'
+     '            return self.send(DiscordCommand::Connect);\n'
+     '        }\n'
+     '        Err("Discord status is off in DZMZ STREAMZ".to_string())\n'
+     '    }')
 
 # --- titles and messages
 edit('src/stremio_app/app.rs', '"Cannot load Stremio Web UI"', '"Cannot load DZMZ STREAMZ"')
