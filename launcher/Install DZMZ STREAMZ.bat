@@ -50,27 +50,27 @@ if errorlevel 1 (
 )
 echo [ok] pnpm
 
-rem ---------- 2b. Stremio 5 (plays the videos; DZMZ STREAMZ opens inside it) ----------
-set "SHELL5=%LOCALAPPDATA%\Programs\Stremio\stremio-shell-ng.exe"
-if exist "%SHELL5%" (
-    echo [ok] Stremio 5
-) else (
-    echo Installing Stremio 5...
-    where winget >nul 2>&1
-    if errorlevel 1 goto :nostremio
-    winget install -e --id Stremio.Stremio.Beta --accept-package-agreements --accept-source-agreements
-    if not exist "%SHELL5%" goto :nostremio
-    echo [ok] Stremio 5 installed
+rem ---------- 2b. Microsoft WebView2 (draws the app window; part of Windows 11 and most Windows 10) ----------
+rem The DZMZ STREAMZ program itself is downloaded the first time you open the app - Stremio is not needed.
+set "WV2="
+for %%k in ("HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "HKLM\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "HKCU\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}") do (
+    reg query %%k /v pv >nul 2>&1 && set "WV2=1"
 )
-goto :stremiodone
-:nostremio
-echo.
-echo Could not install Stremio 5 automatically. The download page will open -
-echo install Stremio 5 for Windows, then run this file again.
-start "" https://www.stremio.com/downloads
-pause
-exit /b 1
-:stremiodone
+if defined WV2 (
+    echo [ok] Microsoft WebView2
+) else (
+    echo Installing Microsoft WebView2...
+    where winget >nul 2>&1
+    if errorlevel 1 (
+        echo Could not install it automatically. The download page will open - install the
+        echo "Evergreen Bootstrapper", then run this file again.
+        start "" https://developer.microsoft.com/microsoft-edge/webview2/
+        pause
+        exit /b 1
+    )
+    winget install -e --id Microsoft.EdgeWebView2Runtime --accept-package-agreements --accept-source-agreements
+    echo [ok] Microsoft WebView2 installed
+)
 
 rem ---------- 3. Project files ----------
 set "PROJECT=%~dp0stremio-web-development"

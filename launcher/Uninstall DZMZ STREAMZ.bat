@@ -16,6 +16,7 @@ echo   ==============================================
 echo.
 echo   This removes DZMZ STREAMZ from this PC:
 echo     - the app files and its desktop / Start menu shortcuts
+echo     - the DZMZ STREAMZ program and its saved login / settings on this PC
 echo     - its local certificate and temporary files
 echo   Then it asks about your saved pictures, Stremio and Node.js.
 echo.
@@ -49,6 +50,7 @@ echo.
 
 rem ---------- 1. close everything ----------
 echo Closing DZMZ STREAMZ and Stremio...
+taskkill /f /im "DZMZ STREAMZ.exe" >nul 2>&1
 taskkill /f /im stremio-shell-ng.exe >nul 2>&1
 taskkill /f /im stremio-runtime.exe >nul 2>&1
 taskkill /f /im stremio.exe >nul 2>&1
@@ -67,7 +69,14 @@ rem ---------- 4. temporary files ----------
 del /q "%TEMP%\dzmz-streamz-*" >nul 2>&1
 rmdir /s /q "%TEMP%\dzmz-streamz-shots" >nul 2>&1
 for /d %%d in ("%TEMP%\dzmz-update-*") do rmdir /s /q "%%d" >nul 2>&1
+for /d %%d in ("%TEMP%\dzmz-shell-*") do rmdir /s /q "%%d" >nul 2>&1
 echo [ok] Temporary files removed
+
+rem ---------- 4b. the DZMZ STREAMZ program, its window settings and its data (login, settings...) ----------
+for %%d in ("%LOCALAPPDATA%\DZMZ STREAMZ" "%APPDATA%\DZMZ STREAMZ") do (
+    if exist "%%~d" rmdir /s /q "%%~d" >nul 2>&1
+)
+echo [ok] DZMZ STREAMZ program removed
 
 rem ---------- 5. saved pictures ----------
 if /i "%DEL_PICS%"=="Y" (

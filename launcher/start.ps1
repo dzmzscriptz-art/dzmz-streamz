@@ -3,7 +3,8 @@
 #     applies any stremio-update*.zip found next to the project folder
 #  2. installs packages and rebuilds the app when something changed
 #  3. starts the local app server (https://localhost:8080)
-#  4. opens the app: inside Stremio 5 if installed, otherwise as a Chrome/Edge app window
+#  4. opens the app in the DZMZ STREAMZ program (our own window, downloaded from the repo's
+#     "shell-latest" release); Stremio 5 only if that can't be installed; else a browser window
 param(
     # set when the launcher restarts itself right after downloading an update
     [switch]$AfterUpdate
@@ -24,6 +25,14 @@ $GithubStamp = Join-Path $LauncherDir '.github-version'
 $BuildLog = Join-Path $LauncherDir 'build.log'
 # written while this launcher only watches the open app (holds this launcher's process id)
 $WatchingFile = Join-Path $LauncherDir '.watching'
+# the DZMZ STREAMZ program (our own window, replaces Stremio 5) and its data (login, settings...)
+$DzmzHome = Join-Path $env:LOCALAPPDATA 'DZMZ STREAMZ'
+$ShellDir = Join-Path $DzmzHome 'shell'
+$DzmzExe = Join-Path $ShellDir 'DZMZ STREAMZ.exe'
+$DzmzData = Join-Path $DzmzHome 'WebView2'
+# process names of the window program (ours, or Stremio 5 as a backup)
+$ShellNames = @('DZMZ STREAMZ', 'stremio-shell-ng')
+$ShellFilter = "Name='DZMZ STREAMZ.exe' OR Name='stremio-shell-ng.exe'"
 
 $env:PATH = "$env:APPDATA\npm;$env:ProgramFiles\nodejs;$env:PATH"
 # PowerShell 5's download/unzip progress bars make them many times slower
@@ -96,7 +105,7 @@ function Restart-App($why) {
     $marker = Join-Path $LauncherDir '.auto-restarts'
     $recent = @()
     try { $recent = @(Get-Content $marker -ErrorAction Stop | Where-Object { $_ } | ForEach-Object { [datetime]$_ } | Where-Object { $_ -gt (Get-Date).AddMinutes(-10) }) } catch { }
-    Get-Process -Name 'stremio-shell-ng', 'stremio-runtime' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Get-Process -Name ($ShellNames + 'stremio-runtime') -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     if ($recent.Count -ge 3) {
         Log "Not restarting again ($why) - already restarted 3 times in 10 minutes"
         Show-Error "DZMZ STREAMZ keeps stopping ($why). Press Copy log and send it to Claude."
@@ -114,7 +123,7 @@ function Restart-App($why) {
 # brings an already-open DZMZ STREAMZ window to the front (never closes it); true if it did
 function Focus-OpenApp {
     try {
-        $open = @(Get-CimInstance Win32_Process -Filter "Name='stremio-shell-ng.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*localhost:$AppPort*" })
+        $open = @(Get-CimInstance Win32_Process -Filter $ShellFilter -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*localhost:$AppPort*" })
         if ($open.Count -eq 0) { return $false }
         $ids = [int[]]($open | ForEach-Object { [int]$_.ProcessId })
         if (-not ('DzmzWindow' -as [type])) {
@@ -242,6 +251,91 @@ function Update-FromGithub {
     }
 }
 
+# "owner/repo" from update-source.txt (or empty)
+function Get-RepoName {
+    if (-not (Test-Path $UpdateSource)) { return '' }
+    $line = Get-Content $UpdateSource | Where-Object { $_.Trim() -and -not $_.Trim().StartsWith('#') } | Select-Object -First 1
+    if (-not $line) { return '' }
+    $line = $line.Trim() -replace '^https?://github\.com/', '' -replace '\.git$', '' -replace '/$', '' -replace '@.*$', ''
+    if ($line -notmatch '^[\w.-]+/[\w.-]+$') { return '' }
+    return $line
+}
+
+# installs or updates the DZMZ STREAMZ program (the repo's "shell-latest" release);
+# true when it is ready to open
+function Install-DzmzShell {
+    $repo = Get-RepoName
+    $stampFile = Join-Path $ShellDir '.release'
+    $installed = Test-Path $DzmzExe
+    $current = if (Test-Path $stampFile) { (Get-Content $stampFile -Raw).Trim() } else { '' }
+    if (-not $repo) { return $installed }
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $url = "https://github.com/$repo/releases/download/shell-latest/dzmz-shell.zip"
+    $latest = ''
+    try {
+        $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/tags/shell-latest" -Headers @{ 'User-Agent' = 'DZMZ-STREAMZ'; 'Accept' = 'application/vnd.github+json' } -TimeoutSec 8
+        $asset = @($release.assets) | Where-Object { $_.name -eq 'dzmz-shell.zip' } | Select-Object -First 1
+        if ($asset) {
+            $latest = "$($asset.id)"
+            $url = [string]$asset.browser_download_url
+        }
+    } catch {
+        Log "Program update check skipped: $($_.Exception.Message)"
+        # can't check: use what is installed; nothing installed yet: try the download anyway
+        if ($installed) { return $true }
+    }
+    if ($installed -and ($latest -eq '' -or $latest -eq $current)) { return $true }
+    if ($installed -and (Get-Process -Name 'DZMZ STREAMZ' -ErrorAction SilentlyContinue)) {
+        Log 'Program update waits until DZMZ STREAMZ is closed'
+        return $true
+    }
+    Log "Installing the DZMZ STREAMZ program ($latest)"
+    Show-Splash $(if ($installed) { 'Updating the DZMZ STREAMZ program...' } else { 'Installing the DZMZ STREAMZ program (one time)...' })
+    $temp = Join-Path $env:TEMP "dzmz-shell-$([guid]::NewGuid().ToString('N'))"
+    New-Item -ItemType Directory -Path $temp | Out-Null
+    try {
+        $zip = Join-Path $temp 'dzmz-shell.zip'
+        Invoke-WebRequest -Uri $url -OutFile $zip -Headers @{ 'User-Agent' = 'DZMZ-STREAMZ' } -UseBasicParsing -TimeoutSec 600
+        $fresh = Join-Path $temp 'shell'
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $fresh)
+        if (-not (Test-Path (Join-Path $fresh 'DZMZ STREAMZ.exe'))) { throw 'the download has no DZMZ STREAMZ.exe' }
+        New-Item -ItemType Directory -Force -Path $DzmzHome | Out-Null
+        if (Test-Path $ShellDir) { Remove-Item $ShellDir -Recurse -Force }
+        Move-Item $fresh $ShellDir
+        Set-Content -Path $stampFile -Value $latest
+        Log 'DZMZ STREAMZ program installed'
+        return $true
+    } catch {
+        Log "Installing the program failed: $($_.Exception.Message)"
+        return (Test-Path $DzmzExe)
+    } finally {
+        Remove-Item $temp -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+# the first time: copies login, settings, favorites, stats... from Stremio 5's data folder
+# (where the app lived until now) into the DZMZ STREAMZ program's own folder
+function Copy-StremioData($stremioExe) {
+    if (Test-Path (Join-Path $DzmzData 'EBWebView')) { return }
+    $sources = @()
+    if ($stremioExe) { $sources += "$stremioExe.WebView2" }
+    $sources += "$env:LOCALAPPDATA\Programs\Stremio\stremio-shell-ng.exe.WebView2"
+    $source = $sources | Where-Object { Test-Path (Join-Path $_ 'EBWebView') } | Select-Object -First 1
+    if (-not $source) {
+        Log 'No Stremio data to bring over (starting fresh)'
+        return
+    }
+    Show-Splash 'Bringing over your login and settings (one time)...'
+    Log "Copying app data from $source"
+    # Stremio must be closed while its data is copied
+    Get-Process -Name 'stremio-shell-ng', 'stremio-runtime' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 800
+    New-Item -ItemType Directory -Force -Path $DzmzData | Out-Null
+    & robocopy $source $DzmzData /E /NFL /NDL /NJH /NJS /NP /R:1 /W:1 /XD Cache 'Code Cache' GPUCache GrShaderCache ShaderCache Crashpad | Out-Null
+    if ($LASTEXITCODE -ge 8) { Log "Copying app data had problems (robocopy $LASTEXITCODE)" } else { Log 'App data copied' }
+}
+
 # installs packages and builds the app, hidden (output goes to build.log); true when it worked
 function Invoke-Build {
     $env:NODE_OPTIONS = '--max-old-space-size=4096'
@@ -328,7 +422,7 @@ if (-not $haveLock) {
         Log "Icon clicked again but the running launcher looks stuck (no app window) - taking over"
         try {
             Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-                Where-Object { $_.ProcessId -ne $PID -and ($_.CommandLine -match 'start\.ps1' -or ($_.Name -eq 'stremio-shell-ng.exe' -and $_.CommandLine -like "*localhost:$AppPort*")) } |
+                Where-Object { $_.ProcessId -ne $PID -and ($_.CommandLine -match 'start\.ps1' -or (($_.Name -eq 'stremio-shell-ng.exe' -or $_.Name -eq 'DZMZ STREAMZ.exe') -and $_.CommandLine -like "*localhost:$AppPort*")) } |
                 ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
         } catch { }
         try { $haveLock = $script:LauncherLock.WaitOne(8000) } catch [System.Threading.AbandonedMutexException] { $haveLock = $true }
@@ -397,7 +491,7 @@ try {
     if ($needsBuild -or $needsInstall) {
         Stop-AppServer
         # restart Stremio after an update so it picks up the new settings
-        Get-Process -Name 'stremio-shell-ng', 'stremio-runtime' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Get-Process -Name ($ShellNames + 'stremio-runtime') -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
         Log 'Building app'
         # runs hidden; its output goes to build.log, the status box shows what is happening
         Set-Content -Path $BuildLog -Value "--- update $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') ---" -Encoding UTF8
@@ -458,14 +552,29 @@ try {
     $stremio5 = $shellPaths | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
     Log "Stremio 5: $stremio5"
 
-    if ($stremio5 -and -not $forceBrowser) {
-        # A Stremio window already showing the normal interface must be closed,
-        # otherwise Windows just brings that one forward.
-        $running = Get-CimInstance Win32_Process -Filter "Name='stremio-shell-ng.exe'" -ErrorAction SilentlyContinue
+    # our own DZMZ STREAMZ program first (installed/updated here); Stremio 5 only as a backup
+    $appExe = $null
+    $usingStremio = $false
+    if (-not $forceBrowser) {
+        if (Install-DzmzShell) {
+            Copy-StremioData $stremio5
+            $appExe = $DzmzExe
+        } elseif ($stremio5) {
+            $appExe = $stremio5
+            $usingStremio = $true
+        }
+    }
+    Log "Opening with: $appExe"
+
+    if ($appExe -and -not $forceBrowser) {
+        # (Stremio 5 only) a Stremio window already showing the normal interface must be
+        # closed, otherwise Windows just brings that one forward
+        $running = Get-CimInstance Win32_Process -Filter $ShellFilter -ErrorAction SilentlyContinue
         $ours = $running | Where-Object { $_.CommandLine -like "*localhost:$AppPort*" }
-        if ($running -and -not $ours) {
+        $normalStremio = @($running | Where-Object { $_.Name -eq 'stremio-shell-ng.exe' -and $_.CommandLine -notlike "*localhost:$AppPort*" })
+        if ($usingStremio -and $normalStremio.Count -gt 0 -and -not $ours) {
             Log 'Closing normal Stremio window'
-            $running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+            $normalStremio | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
             Get-Process -Name 'stremio-runtime' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
             Start-Sleep -Seconds 2
         }
@@ -480,9 +589,9 @@ try {
         if ($ours) {
             # running but hidden, or its web view is gone (white window): start it fresh
             Log 'Stremio was running without a usable window - starting it fresh'
-            Get-Process -Name 'stremio-shell-ng', 'stremio-runtime' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Get-Process -Name ($ShellNames + 'stremio-runtime') -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
             $deadline = (Get-Date).AddSeconds(5)
-            while ((Get-Process -Name 'stremio-shell-ng', 'stremio-runtime' -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 150 }
+            while ((Get-Process -Name ($ShellNames + 'stremio-runtime') -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 150 }
             Start-Sleep -Milliseconds 400
             $ours = $null
         }
@@ -500,12 +609,12 @@ try {
         }
 
         if (-not $branding) {
-            Log "Opening in Stremio 5 (no branding): $stremio5"
-            Start-Process -FilePath $stremio5 -ArgumentList $appArgs
+            Log "Opening (no branding): $appExe"
+            Start-Process -FilePath $appExe -ArgumentList $appArgs
             exit 0
         }
 
-        Log "Opening in Stremio 5: $stremio5"
+        Log "Opening: $appExe"
         # Stremio opens the normal way, with its own splash screen inside its window: the page
         # draws behind that splash and Stremio removes it once the page says it is ready, so
         # there is never an empty window (the same way plain Stremio opens without a flash)
@@ -517,7 +626,7 @@ try {
         $ShownFile = Join-Path $env:TEMP 'dzmz-streamz-shown.txt'
         Remove-Item $ReadyFile, $ShownFile -Force -ErrorAction SilentlyContinue
         Show-Splash 'Opening DZMZ STREAMZ...'
-        $stremioProcess = Start-Process -FilePath $stremio5 -ArgumentList $appArgs -PassThru
+        $stremioProcess = Start-Process -FilePath $appExe -ArgumentList $appArgs -PassThru
         try { [DzmzWindow]::StartWatch($stremioProcess.Id, 'DZMZ STREAMZ') } catch { Log "Window watcher failed: $_" }
         $icon = Join-Path $LauncherDir 'DZMZ-STREAMZ.ico'
         $relaunch = "`"$env:WINDIR\System32\wscript.exe`" `"$(Join-Path $LauncherDir 'DZMZ STREAMZ.vbs')`""
@@ -535,7 +644,7 @@ try {
         $cloaked = $false
         $windowAt = $null
         while ($true) {
-            $processes = @(Get-Process -Name 'stremio-shell-ng' -ErrorAction SilentlyContinue)
+            $processes = @(Get-Process -Name $ShellNames -ErrorAction SilentlyContinue)
             if ($processes.Count -gt 0) {
                 $seen = $true
                 if ($null -eq $firstSeen) { $firstSeen = Get-Date }
@@ -595,10 +704,10 @@ try {
                 if (-not $stuckRestarted -and $readyAge -lt 0 -and (Get-Date) -gt $firstSeen.AddSeconds(25)) {
                     Log 'The page did not load in 25 s - starting Stremio again'
                     $stuckRestarted = $true
-                    Get-Process -Name 'stremio-shell-ng', 'stremio-runtime' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                    Get-Process -Name ($ShellNames + 'stremio-runtime') -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
                     Start-Sleep -Seconds 1
                     Remove-Item $ReadyFile -Force -ErrorAction SilentlyContinue
-                    $stremioProcess = Start-Process -FilePath $stremio5 -ArgumentList $appArgs -PassThru
+                    $stremioProcess = Start-Process -FilePath $appExe -ArgumentList $appArgs -PassThru
                     try { [DzmzWindow]::StartWatch($stremioProcess.Id, 'DZMZ STREAMZ') } catch { }
                     $firstSeen = $null
                     $seen = $false
@@ -638,7 +747,7 @@ try {
         $warned = Join-Path $LauncherDir '.browser-mode-warned'
         if (-not (Test-Path $warned)) {
             Set-Content -Path $warned -Value (Get-Date -Format o)
-            Popup "Stremio 5 was not found on this PC, so DZMZ STREAMZ will open in a browser window.`n`nIn browser mode some videos can't play and you'll be asked to use an external player.`n`nFor the built-in player: install the latest Stremio from stremio.com, then open DZMZ STREAMZ again." 64
+            Popup "The DZMZ STREAMZ program couldn't be downloaded right now, so DZMZ STREAMZ will open in a browser window.`n`nIn browser mode some videos can't play and you'll be asked to use an external player.`n`nCheck your internet connection, then open DZMZ STREAMZ again to get the built-in player." 64
         }
     }
 

@@ -726,6 +726,8 @@ const findFfmpeg = () => {
     const local = process.env.LOCALAPPDATA || pathMod.join(require('os').homedir(), 'AppData', 'Local');
     const candidates = [
         process.env.FFMPEG_BIN,
+        // the DZMZ STREAMZ program comes with ffmpeg; Stremio 5's copy as a backup
+        pathMod.join(local, 'DZMZ STREAMZ', 'shell', 'ffmpeg.exe'),
         pathMod.join(local, 'Programs', 'Stremio', 'ffmpeg.exe'),
         pathMod.join(local, 'Programs', 'LNV', 'Stremio-5', 'ffmpeg.exe'),
         pathMod.join(process.env.ProgramFiles || 'C:\\Program Files', 'Stremio', 'ffmpeg.exe'),
