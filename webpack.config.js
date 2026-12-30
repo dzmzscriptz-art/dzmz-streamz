@@ -229,6 +229,12 @@ module.exports = (env, argv) => ({
     },
     plugins: [
         new webpack.ProgressPlugin(),
+        // the player's own engine picker, with direct links allowed when there is no streaming server
+        new webpack.NormalModuleReplacementPlugin(/^\.\/selectVideoImplementation$/, (resource) => {
+            if (/stremio-video[\\/]src[\\/]StremioVideo$/.test(resource.context)) {
+                resource.request = path.resolve(__dirname, 'src', 'common', 'video', 'selectVideoImplementation.js');
+            }
+        }),
         new webpack.EnvironmentPlugin({
             SENTRY_DSN: null,
             ...env,
